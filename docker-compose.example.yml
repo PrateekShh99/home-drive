@@ -1,0 +1,22 @@
+services:
+  home-drive:
+    build: .
+    container_name: home-drive
+    restart: unless-stopped
+    ports:
+      - "7420:7420"
+    environment:
+      HOMEDRIVE_BIND: "0.0.0.0:7420"
+      # Optional allowlist of mounted drives to show on Home
+      HOMEDRIVE_ROOTS: "/mnt/data1,/mnt/data2,/mnt/google_drive"
+      # Cloud / rclone mounts excluded from thumbnails, metadata, and default search
+      HOMEDRIVE_NO_THUMB_ROOTS: "/mnt/google_drive"
+      # Max concurrent thumbnail workers (lower for spinning HDDs)
+      HOMEDRIVE_THUMB_WORKERS: "3"
+      # Strongly recommended when exposing on LAN/VPN:
+      # HOMEDRIVE_TOKEN: "change-me-to-a-long-random-secret"
+    volumes:
+      - ./data:/data
+      - /mnt/data1:/mnt/data1
+      - /mnt/data2:/mnt/data2
+      - /mnt/google_drive:/mnt/google_drive:rslave

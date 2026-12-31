@@ -1,0 +1,26 @@
+# Local runtime data (pins, recents, folder colors, thumbnails, temp zips)
+.spacedock/
+*.db
+*.sqlite*
+
+# Build artifacts & dependencies
+frontend/node_modules/
+frontend/dist/
+backend/target/
+*.tsbuildinfo
+
+# Personal deployment configs & secrets
+docker-compose.home-server.yml
+.env
+.env.*
+*.pem
+*.key
+
+# Screenshots, scratch outputs, logs
+screenshots/
+edge-shots/
+scratch/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
