@@ -59,9 +59,16 @@ function routeTitle(route: TabRoute): string {
   }
 }
 
+function safeId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function makeTab(route: TabRoute = { type: 'home' }, title = 'Home'): ExplorerTab {
   return {
-    id: crypto.randomUUID(),
+    id: safeId(),
     title,
     route,
     history: [route],
