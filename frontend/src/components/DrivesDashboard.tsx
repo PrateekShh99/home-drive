@@ -47,8 +47,8 @@ export function DrivesDashboard({
   const deviceName = settings.deviceName?.trim() || system?.hostname || 'Home Server';
 
   return (
-    <div className="no-scrollbar scroll-smooth-touch h-full overflow-y-auto px-4 sm:px-9 pt-4 sm:pt-10 pb-28 md:pb-12">
-      <div className="mx-auto w-full max-w-[880px] space-y-7 sm:space-y-9">
+    <div className="no-scrollbar scroll-smooth-touch h-full overflow-y-auto px-4 sm:px-9 pt-3 sm:pt-10 pb-24 md:pb-12">
+      <div className="mx-auto w-full max-w-[880px] space-y-5 sm:space-y-9">
         {/* Quiet minimal header */}
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -94,7 +94,7 @@ export function DrivesDashboard({
               No visible drives. Manage visibility in Settings.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:gap-3.5 sm:grid-cols-2">
               {visibleDrives.map((drive) => {
                 const pct = usagePercent(drive.usedBytes, drive.totalBytes);
                 const alias = getDriveAlias(drive, settings);
@@ -118,7 +118,7 @@ export function DrivesDashboard({
                         onNavigate({ type: 'browse', path: drive.mountPoint });
                       }
                     }}
-                    className="glass-card group relative flex cursor-pointer flex-col gap-5 rounded-[20px] p-5 text-left transition-colors duration-150 active:scale-[0.99]"
+                    className="glass-card group relative flex cursor-pointer flex-col gap-3.5 sm:gap-5 rounded-[20px] p-4 sm:p-5 text-left transition-colors duration-150 active:scale-[0.99]"
                   >
                     <div className="flex items-center gap-3.5">
                       <img

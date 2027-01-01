@@ -1027,7 +1027,7 @@ export default function App() {
       {selectedPaths.size > 0 && activeRoute.type !== 'home' && (
         <div
           className="glass-dock fixed inset-x-3 z-40 flex items-center justify-between gap-2 rounded-full px-3 py-1.5 md:hidden"
-          style={{ bottom: 'calc(max(0.625rem, env(safe-area-inset-bottom)) + 64px)' }}
+          style={{ bottom: 'calc(max(0.75rem, calc(env(safe-area-inset-bottom) - 0.85rem)) + 64px)' }}
         >
           <span className="text-ink pl-1.5 text-xs font-semibold tabular-nums">
             {selectedPaths.size} selected
@@ -1066,8 +1066,8 @@ export default function App() {
               typeof window !== 'undefined' && window.innerWidth >= 768
                 ? undefined
                 : selectedPaths.size > 0 && activeRoute.type !== 'home'
-                  ? 'calc(max(0.625rem, env(safe-area-inset-bottom)) + 124px)'
-                  : 'calc(max(0.625rem, env(safe-area-inset-bottom)) + 64px)',
+                  ? 'calc(max(0.75rem, calc(env(safe-area-inset-bottom) - 0.85rem)) + 124px)'
+                  : 'calc(max(0.75rem, calc(env(safe-area-inset-bottom) - 0.85rem)) + 64px)',
           }}
         >
           <audio
@@ -1108,16 +1108,16 @@ export default function App() {
         </div>
       )}
 
-      {/* Compact soft scroll-edge fade behind floating dock */}
-      <div className="dock-scrim pointer-events-none fixed inset-x-0 bottom-0 z-30 h-22 md:hidden" />
+      {/* Delicate soft scroll-edge feather behind floating dock */}
+      <div className="dock-scrim pointer-events-none fixed inset-x-0 bottom-0 z-30 h-20 md:hidden" />
 
-      {/* Floating Apple-style iPhone Glass Capsule Dock */}
+      {/* Floating Apple-style iPhone Glass Capsule Dock — sits ~20px above bezel like iOS 26 Music/Files */}
       <nav
         className="glass-dock fixed z-40 grid grid-cols-4 gap-0.5 rounded-full p-1 md:hidden"
         style={{
           left: 'max(0.875rem, env(safe-area-inset-left))',
           right: 'max(0.875rem, env(safe-area-inset-right))',
-          bottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+          bottom: 'max(0.75rem, calc(env(safe-area-inset-bottom) - 0.85rem))',
         }}
       >
         <button
