@@ -190,21 +190,22 @@ Open **`http://localhost:7420`** (or your server's LAN / Tailscale IP).
 
 ---
 
-## Roadmap / Planned Features
+## Roadmap
 
-- [ ] **Auto folder organizer** — automatically sort files into folders by type, extension, or custom rules
-- [ ] **Smart self-tagging** — auto-tag media, books, documents, and archives on upload or scan
-- [ ] **Online metadata fetcher** — enrich books, movies, shows, and music with descriptions, authors, cast, and ratings
-- [ ] **Smart filename parser** — extract clean titles, years, seasons/episodes, and authors from messy filenames
-- [ ] **Auto thumbnail pre-warmer** — generate and cache thumbnails in the background for instant browsing
-- [ ] **Telegram as unlimited storage** — connect a Telegram channel/bot as a virtual cloud drive
-- [ ] **Duplicate file finder** — detect exact duplicates fast using BLAKE3 hashing
-- [ ] **Shareable expiring links** — generate password-protected or time-limited download/stream links
-- [ ] **Reading & watch progress sync** — remember your last page in EPUB/CBZ and timestamp in videos across devices
-- [ ] **Multi-user accounts & permissions** — separate read-only guest access and per-folder visibility
-- [ ] **Offline PWA caching** — save favorite ebooks and docs for offline reading on mobile
-- [ ] **Full-screen photo slideshow** — smooth keyboard & touch slideshow mode inside gallery folders
-- [ ] **Built-in WebDAV endpoint** — mount your server directly from Finder, Windows Explorer, or mobile apps
+- [ ] Inbuilt ebook & comic reader
+- [ ] Auto folder organizer
+- [ ] Smart self-tagging
+- [ ] Online metadata fetcher
+- [ ] Smart filename parser
+- [ ] Auto thumbnail pre-warmer
+- [ ] Telegram as unlimited storage
+- [ ] Duplicate file finder (BLAKE3)
+- [ ] Shareable expiring links
+- [ ] Reading & watch progress sync
+- [ ] Multi-user accounts & permissions
+- [ ] Offline PWA caching
+- [ ] Full-screen photo slideshow
+- [ ] Built-in WebDAV endpoint
 
 ## Development
 
@@ -224,5 +225,5 @@ cd frontend && npm run dev
 ---
 
 <div align="center">
-<sub>Built for fast, calm, self-hosted file browsing across every screen.</sub>
+<sub>Built for fast, calm, self-hosted file browsing across every screen · <a href="docs/notices/README.md">Third-party notices</a></sub>
 </div>
