@@ -22,7 +22,7 @@ import clsx from 'clsx';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { formatBytes } from '../lib/format';
-import { sdIcons } from '../lib/sdIcons';
+import { getCloudIconSrc, getDriveIconSrc } from '../lib/sdIcons';
 import {
   CLOUD_PROVIDERS,
   getDefaultCloudWebUrl,
@@ -403,7 +403,7 @@ export function SettingsModal({
                       <div key={d.id} className="px-4 py-3">
                         <div className="flex items-center gap-3">
                           <img
-                            src={d.isCloud ? sdIcons.drive(dark) : sdIcons.hdd(dark)}
+                            src={getDriveIconSrc(d, dark)}
                             alt=""
                             className="size-7 shrink-0 object-contain"
                             draggable={false}
@@ -509,24 +509,32 @@ export function SettingsModal({
                       return (
                         <div key={d.id} className="p-4 space-y-2.5">
                           <div className="flex items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-ink truncate text-[13.5px] font-medium">
-                                  {getDriveAlias(d, settings)}
-                                </span>
-                                <span
-                                  className={clsx(
-                                    'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium',
-                                    mounted
-                                      ? 'bg-emerald-500/15 text-emerald-400'
-                                      : 'bg-amber-500/15 text-amber-400',
-                                  )}
-                                >
-                                  {mounted ? 'Mounted' : 'Unlinked'}
-                                </span>
-                              </div>
-                              <div className="text-ink-faint truncate font-mono text-[10.5px]">
-                                {d.mountPoint}
+                            <div className="flex min-w-0 items-center gap-3">
+                              <img
+                                src={getDriveIconSrc(d, dark)}
+                                alt=""
+                                className="size-8 shrink-0 object-contain"
+                                draggable={false}
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-ink truncate text-[13.5px] font-medium">
+                                    {getDriveAlias(d, settings)}
+                                  </span>
+                                  <span
+                                    className={clsx(
+                                      'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium',
+                                      mounted
+                                        ? 'bg-emerald-500/15 text-emerald-400'
+                                        : 'bg-amber-500/15 text-amber-400',
+                                    )}
+                                  >
+                                    {mounted ? 'Mounted' : 'Unlinked'}
+                                  </span>
+                                </div>
+                                <div className="text-ink-faint truncate font-mono text-[10.5px]">
+                                  {d.mountPoint}
+                                </div>
                               </div>
                             </div>
                             {url && (
@@ -662,7 +670,13 @@ export function SettingsModal({
                           : 'Unlinked'
                         : 'Web link';
                       return (
-                        <div key={c.id} className="flex items-center justify-between gap-2 px-4 py-3">
+                        <div key={c.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                          <img
+                            src={getCloudIconSrc(`${c.provider} ${c.name} ${c.rcloneRemote ?? ''}`, dark)}
+                            alt=""
+                            className="size-7 shrink-0 object-contain"
+                            draggable={false}
+                          />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
                               <span className="text-ink truncate text-[13.5px] font-medium">{c.name}</span>

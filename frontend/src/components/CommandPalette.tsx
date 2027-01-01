@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { formatBytes } from '../lib/format';
-import { sdIcons } from '../lib/sdIcons';
+import { getDriveIconSrc, sdIcons } from '../lib/sdIcons';
 import { getDriveAlias, getEntryDisplayName, isDriveHidden } from '../lib/settings';
 import { useIsDarkTheme } from '../lib/theme';
 import type { AppSettings, DriveInfo, EntryInfo, TabRoute } from '../lib/types';
@@ -204,7 +204,7 @@ export function CommandPalette({
                   className="text-ink hover:bg-white/[0.06] light:hover:bg-black/[0.04] flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm"
                 >
                   <img
-                    src={d.isCloud ? sdIcons.drive(dark) : sdIcons.hdd(dark)}
+                    src={getDriveIconSrc(d, dark)}
                     alt=""
                     className="size-5 shrink-0 object-contain"
                   />

@@ -334,69 +334,73 @@ export function InspectorPanel({
                       : formatBytes(entry.sizeBytes)}
               </p>
 
-              <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-1.5 pt-3">
+              <div className="flex items-center justify-center gap-1.5 pt-3">
                 <button
                   onClick={() => onOpen(entry)}
-                  className="bg-accent hover:bg-accent-deep flex size-10 sm:size-9 items-center justify-center rounded-xl text-white transition-transform active:scale-95"
+                  className="bg-accent hover:bg-accent-deep flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] text-white transition-transform active:scale-95"
                   title={entry.isDir ? 'Open' : entry.kind === 'video' ? 'Play video' : 'Preview'}
                 >
                   {entry.isDir ? (
-                    <FolderOpen size={17} weight="bold" />
+                    <FolderOpen size={17} weight="bold" className="lg:size-[15px]" />
                   ) : entry.kind === 'video' ? (
-                    <Play size={16} weight="fill" className="translate-x-[1px]" />
+                    <Play size={16} weight="fill" className="translate-x-[1px] lg:size-[14px]" />
                   ) : (
-                    <Eye size={17} weight="bold" />
+                    <Eye size={17} weight="bold" className="lg:size-[15px]" />
                   )}
                 </button>
                 <a
                   href={api.downloadUrl(entry.path)}
-                  className="glass-card text-ink flex size-10 sm:size-9 items-center justify-center rounded-xl transition-transform active:scale-95"
+                  className="glass-card text-ink flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] transition-transform active:scale-95"
                   title={entry.isDir ? 'Download ZIP' : 'Download'}
                 >
-                  <DownloadSimple size={17} weight="bold" />
+                  <DownloadSimple size={17} weight="bold" className="lg:size-[15px]" />
                 </a>
                 {entry.isDir ? (
                   <button
                     onClick={() => onTogglePin(entry)}
                     className={clsx(
-                      'flex size-10 sm:size-9 items-center justify-center rounded-xl border transition-transform active:scale-95',
+                      'flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] border transition-transform active:scale-95',
                       entry.isPinned
                         ? 'border-accent/40 bg-accent/18 text-accent'
                         : 'glass-card text-ink-dull hover:text-ink',
                     )}
                     title={entry.isPinned ? 'Unpin' : 'Pin folder'}
                   >
-                    {entry.isPinned ? <PushPinSlash size={17} weight="bold" /> : <PushPin size={17} weight="bold" />}
+                    {entry.isPinned ? (
+                      <PushPinSlash size={17} weight="bold" className="lg:size-[15px]" />
+                    ) : (
+                      <PushPin size={17} weight="bold" className="lg:size-[15px]" />
+                    )}
                   </button>
                 ) : (
                   <button
                     onClick={() => onCopy(entry)}
-                    className="glass-card text-ink-dull hover:text-ink flex size-10 sm:size-9 items-center justify-center rounded-xl transition-transform active:scale-95"
+                    className="glass-card text-ink-dull hover:text-ink flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] transition-transform active:scale-95"
                     title="Copy"
                   >
-                    <Copy size={17} weight="bold" />
+                    <Copy size={17} weight="bold" className="lg:size-[15px]" />
                   </button>
                 )}
                 <button
                   onClick={() => onRename(entry)}
-                  className="glass-card text-ink-dull hover:text-ink flex size-10 sm:size-9 items-center justify-center rounded-xl transition-transform active:scale-95"
+                  className="glass-card text-ink-dull hover:text-ink flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] transition-transform active:scale-95"
                   title="Rename"
                 >
-                  <PencilSimple size={17} weight="bold" />
+                  <PencilSimple size={17} weight="bold" className="lg:size-[15px]" />
                 </button>
                 <button
                   onClick={() => onMove(entry)}
-                  className="glass-card text-ink-dull hover:text-ink flex size-10 sm:size-9 items-center justify-center rounded-xl transition-transform active:scale-95"
+                  className="glass-card text-ink-dull hover:text-ink flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] transition-transform active:scale-95"
                   title="Move"
                 >
-                  <Swap size={17} weight="bold" />
+                  <Swap size={17} weight="bold" className="lg:size-[15px]" />
                 </button>
                 <button
                   onClick={() => onDelete(entry)}
-                  className="flex size-10 sm:size-9 items-center justify-center rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 transition-transform active:scale-95"
+                  className="flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] border border-rose-500/25 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 transition-transform active:scale-95"
                   title="Delete"
                 >
-                  <Trash size={17} weight="bold" />
+                  <Trash size={17} weight="bold" className="lg:size-[15px]" />
                 </button>
               </div>
 
@@ -520,7 +524,7 @@ export function InspectorPanel({
 
   return (
     <>
-      <aside className="hidden lg:block shrink-0 h-full w-[284px]">
+      <aside className="hidden lg:block shrink-0 h-full w-[264px]">
         {panelInner(false)}
       </aside>
 

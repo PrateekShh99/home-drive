@@ -9,7 +9,7 @@ import {
 import clsx from 'clsx';
 import { formatBytes } from '../lib/format';
 import { getFolderColorFilter } from '../lib/folderColors';
-import { getSystemIcon, sdIcons } from '../lib/sdIcons';
+import { getDriveIconSrc, getSystemIcon, sdIcons } from '../lib/sdIcons';
 import { getDriveAlias, isDriveHidden } from '../lib/settings';
 import { useIsDarkTheme } from '../lib/theme';
 import type { AppSettings, DriveInfo, PinItem, SystemInfo, TabRoute } from '../lib/types';
@@ -178,7 +178,7 @@ export function Sidebar({
                   title={d.mountPoint}
                 >
                   <img
-                    src={d.isCloud ? sdIcons.drive(dark) : sdIcons.hdd(dark)}
+                    src={getDriveIconSrc(d, dark)}
                     alt=""
                     className="size-[18px] shrink-0 object-contain"
                     draggable={false}
@@ -264,7 +264,7 @@ export function Sidebar({
 
   return (
     <>
-      <aside className="hidden md:block shrink-0 h-full w-[240px]">
+      <aside className="hidden md:block shrink-0 h-full w-[264px]">
         {navBody}
       </aside>
 

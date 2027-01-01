@@ -35,6 +35,7 @@ import { Sidebar } from './components/Sidebar';
 import { api, getAuthToken, setAuthToken } from './lib/api';
 import { formatBytes } from './lib/format';
 import { emptySettings, getDriveAlias, normDriveKey } from './lib/settings';
+import { getDriveIconSrc, sdIcons } from './lib/sdIcons';
 import { applyTheme, getSavedTheme, type SdTheme } from './lib/theme';
 import type {
   AppSettings,
@@ -621,6 +622,14 @@ export default function App() {
     [drives, settings],
   );
 
+  const driveIconForMount = useCallback(
+    (mountPath: string, isDark: boolean) => {
+      const key = normDriveKey(mountPath);
+      const found = drives.find((d) => normDriveKey(d.mountPoint) === key);
+      return found ? getDriveIconSrc(found, isDark) : sdIcons.hdd(isDark);
+    },
+    [drives],
+  );
   const thumbsEnabled = activeDrive ? activeDrive.thumbnailsEnabled : true;
   const showInspectorEntry = activeRoute.type === 'home' ? null : inspectorEntry;
 
@@ -685,6 +694,7 @@ export default function App() {
           pageTitle={pageTitle}
           hasSubToolbar={hasSubToolbar}
           driveAliasForMount={driveAliasForMount}
+          driveIconForMount={driveIconForMount}
           onBack={goBack}
           onForward={goForward}
           onUp={goUp}

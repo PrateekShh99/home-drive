@@ -27,6 +27,7 @@ interface AddressBarProps {
   pageTitle?: string;
   hasSubToolbar?: boolean;
   driveAliasForMount?: (mountPath: string, fallback: string) => string;
+  driveIconForMount?: (mountPath: string, dark: boolean) => string;
   onBack: () => void;
   onForward: () => void;
   onUp: () => void;
@@ -48,6 +49,7 @@ export function AddressBar({
   pageTitle,
   hasSubToolbar = false,
   driveAliasForMount,
+  driveIconForMount,
   onBack,
   onForward,
   onUp,
@@ -234,7 +236,11 @@ export function AddressBar({
                         )}
                       >
                         {crumb.isDrive && (
-                          <img src={sdIcons.hdd(dark)} alt="" className="size-3.5 shrink-0 object-contain" />
+                          <img
+                            src={driveIconForMount ? driveIconForMount(crumb.path, dark) : sdIcons.hdd(dark)}
+                            alt=""
+                            className="size-3.5 shrink-0 object-contain"
+                          />
                         )}
                         <span className="max-w-[180px] truncate">{labelForCrumb(crumb)}</span>
                       </button>

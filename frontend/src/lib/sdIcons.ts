@@ -1,11 +1,23 @@
+import AmazonS3Icon from '@spacedriveapp/assets/icons/AmazonS3.png';
 import ArchiveDark from '@spacedriveapp/assets/icons/Archive.png';
 import ArchiveLight from '@spacedriveapp/assets/icons/Archive_Light.png';
 import AudioDark from '@spacedriveapp/assets/icons/Audio.png';
 import AudioLight from '@spacedriveapp/assets/icons/Audio_Light.png';
+import BackBlazeIcon from '@spacedriveapp/assets/icons/BackBlaze.png';
 import BookDark from '@spacedriveapp/assets/icons/Book.png';
 import BookLight from '@spacedriveapp/assets/icons/Book_Light.png';
+import BoxIcon from '@spacedriveapp/assets/icons/Box.png';
+import CloudSyncDark from '@spacedriveapp/assets/icons/CloudSync.png';
+import CloudSyncLight from '@spacedriveapp/assets/icons/CloudSync_Light.png';
+import DAVIcon from '@spacedriveapp/assets/icons/DAV.png';
 import DatabaseDark from '@spacedriveapp/assets/icons/Database.png';
 import DatabaseLight from '@spacedriveapp/assets/icons/Database_Light.png';
+import DropboxIcon from '@spacedriveapp/assets/icons/Dropbox.png';
+import GoogleDriveIcon from '@spacedriveapp/assets/icons/GoogleDrive.png';
+import MegaIcon from '@spacedriveapp/assets/icons/Mega.png';
+import OneDriveIcon from '@spacedriveapp/assets/icons/OneDrive.png';
+import OpenStackIcon from '@spacedriveapp/assets/icons/OpenStack.png';
+import PCloudIcon from '@spacedriveapp/assets/icons/PCloud.png';
 import DocDark from '@spacedriveapp/assets/icons/Document_doc.png';
 import DocLight from '@spacedriveapp/assets/icons/Document_doc_Light.png';
 import DocumentDark from '@spacedriveapp/assets/icons/Document.png';
@@ -46,7 +58,34 @@ import UndefinedDark from '@spacedriveapp/assets/icons/Undefined.png';
 import UndefinedLight from '@spacedriveapp/assets/icons/Undefined_Light.png';
 import VideoDark from '@spacedriveapp/assets/icons/Video.png';
 import VideoLight from '@spacedriveapp/assets/icons/Video_Light.png';
-import type { FileKind } from './types';
+import type { DriveInfo, FileKind } from './types';
+
+export function getCloudIconSrc(hint: string, dark: boolean): string {
+  const s = (hint || '').toLowerCase();
+  if (s.includes('gdrive') || s.includes('google_drive') || s.includes('google-drive') || s.includes('google drive')) {
+    return GoogleDriveIcon;
+  }
+  if (s.includes('onedrive') || s.includes('one drive')) return OneDriveIcon;
+  if (s.includes('dropbox')) return DropboxIcon;
+  if (s.includes('backblaze') || s.includes('b2')) return BackBlazeIcon;
+  if (s.includes('s3') || s.includes('amazon') || s.includes('aws') || s.includes('r2')) return AmazonS3Icon;
+  if (s.includes('mega')) return MegaIcon;
+  if (s.includes('pcloud')) return PCloudIcon;
+  if (s.includes('box')) return BoxIcon;
+  if (s.includes('webdav') || s.includes('dav')) return DAVIcon;
+  if (s.includes('openstack')) return OpenStackIcon;
+  return dark ? CloudSyncDark : CloudSyncLight;
+}
+
+export function getDriveIconSrc(
+  drive: Pick<DriveInfo, 'isCloud' | 'label' | 'mountPoint' | 'diskKind'>,
+  dark: boolean,
+): string {
+  if (drive.isCloud) {
+    return getCloudIconSrc(`${drive.label} ${drive.mountPoint}`, dark);
+  }
+  return dark ? HDDDark : HDDLight;
+}
 
 export const sdIcons = {
   folder: (dark: boolean) => (dark ? FolderDark : FolderLight),

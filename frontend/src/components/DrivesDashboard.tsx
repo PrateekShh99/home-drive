@@ -1,7 +1,7 @@
-import { ArrowSquareOut, Clock, Cloud, MagnifyingGlass, Plus } from '@phosphor-icons/react';
+import { ArrowSquareOut, Clock, MagnifyingGlass, Plus } from '@phosphor-icons/react';
 import { formatBytes, formatRelativeDate, usagePercent } from '../lib/format';
 import { getFolderColorFilter } from '../lib/folderColors';
-import { sdIcons } from '../lib/sdIcons';
+import { getCloudIconSrc, getDriveIconSrc } from '../lib/sdIcons';
 import {
   getDefaultCloudWebUrl,
   getDriveAlias,
@@ -122,7 +122,7 @@ export function DrivesDashboard({
                   >
                     <div className="flex items-center gap-3 sm:gap-3.5">
                       <img
-                        src={drive.isCloud ? sdIcons.drive(dark) : sdIcons.hdd(dark)}
+                        src={getDriveIconSrc(drive, dark)}
                         alt=""
                         draggable={false}
                         className="size-8 sm:size-11 shrink-0 object-contain"
@@ -225,9 +225,12 @@ export function DrivesDashboard({
                   rel="noreferrer"
                   className="glass-card flex items-center gap-3 sm:gap-3.5 rounded-[18px] sm:rounded-[20px] px-3.5 py-2.5 sm:p-5 text-left transition-colors duration-150 active:scale-[0.99]"
                 >
-                  <div className="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-accent/14 text-accent">
-                    <Cloud size={18} weight="duotone" className="sm:size-[22px]" />
-                  </div>
+                  <img
+                    src={getCloudIconSrc(`${c.provider} ${c.name} ${c.rcloneRemote ?? ''}`, dark)}
+                    alt=""
+                    draggable={false}
+                    className="size-8 sm:size-11 shrink-0 object-contain"
+                  />
                   <div className="min-w-0 flex-1 space-y-0.5 sm:space-y-1">
                     <div className="text-ink truncate text-[14px] sm:text-[15px] font-semibold leading-tight">{c.name}</div>
                     <div className="text-ink-faint truncate text-[10.5px] sm:text-[11px] leading-tight">

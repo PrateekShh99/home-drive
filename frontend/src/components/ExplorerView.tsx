@@ -15,7 +15,7 @@ import { memo, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { formatBytes, formatRelativeDate } from '../lib/format';
 import { getFolderColorFilter } from '../lib/folderColors';
-import { sdIcons, supportsThumbnail } from '../lib/sdIcons';
+import { getDriveIconSrc, sdIcons, supportsThumbnail } from '../lib/sdIcons';
 import {
   formatEntryLabel,
   getDefaultCloudWebUrl,
@@ -400,9 +400,12 @@ export function ExplorerView({
       const unmounted = activeDrive.isMounted === false;
       return (
         <div className="flex h-full flex-col items-center justify-center gap-4 px-6 pb-28 text-center">
-          <div className="flex size-16 items-center justify-center rounded-3xl bg-accent/14 text-accent">
-            <Cloud size={32} weight="duotone" />
-          </div>
+          <img
+            src={getDriveIconSrc(activeDrive, dark)}
+            alt=""
+            className="size-16 shrink-0 object-contain drop-shadow-md"
+            draggable={false}
+          />
           <div className="space-y-1.5 max-w-sm">
             <div className="text-ink text-[16px] font-semibold">
               {unmounted ? `${alias} isn't mounted yet` : `${alias} is empty`}

@@ -1,7 +1,7 @@
 import { CaretRight, Lock, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
-import { sdIcons } from '../lib/sdIcons';
+import { getDriveIconSrc, sdIcons } from '../lib/sdIcons';
 import { getDriveAlias } from '../lib/settings';
 import { useIsDarkTheme } from '../lib/theme';
 import type { AppSettings, DriveInfo, EntryInfo } from '../lib/types';
@@ -256,7 +256,7 @@ export function TransferModal({
                       : 'text-ink hover:bg-white/[0.06] light:hover:bg-black/[0.04] flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm'
                   }
                 >
-                  <img src={d.isCloud ? sdIcons.drive(dark) : sdIcons.hdd(dark)} alt="" className="size-5 shrink-0 object-contain" />
+                  <img src={getDriveIconSrc(d, dark)} alt="" className="size-5 shrink-0 object-contain" />
                   <span className="flex-1 truncate">{settings ? getDriveAlias(d, settings) : d.label}</span>
                   {disabled ? (
                     <span className="text-[10.5px]">Unlinked</span>
