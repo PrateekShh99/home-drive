@@ -166,6 +166,24 @@ impl StateStore {
         Ok(guard.recents.clone())
     }
 
+    pub async fn update_settings(
+        &self,
+        settings: crate::models::AppSettings,
+    ) -> Result<crate::models::AppSettings, String> {
+        let mut guard = self.inner.write().await;
+        guard.settings = settings;
+        let out = guard.settings.clone();
+        self.persist(&guard).await?;
+        Ok(out)
+    }
+
+    pub async fn clear_recents(&self) -> Result<Vec<RecentItem>, String> {
+        let mut guard = self.inner.write().await;
+        guard.recents.clear();
+        self.persist(&guard).await?;
+        Ok(Vec::new())
+    }
+
     pub async fn set_folder_color(
         &self,
         path: &Path,

@@ -958,6 +958,7 @@ struct SearchQuery {
     kind: Option<String>,
     limit: Option<usize>,
     hidden: Option<bool>,
+    use_media_roots: Option<bool>,
 }
 
 async fn api_fs_search(
@@ -965,6 +966,7 @@ async fn api_fs_search(
     Query(q): Query<SearchQuery>,
 ) -> Result<Json<SearchResponse>, ApiError> {
     let start = Instant::now();
+    let snapshot = app.store.snapshot().await;
     let root_path = if let Some(ref r) = q.root {
         if r.trim().is_empty() {
             None
@@ -977,12 +979,34 @@ async fn api_fs_search(
 
     let search_roots: Vec<PathBuf> = match root_path {
         Some(p) => vec![p],
-        // Skip Google Drive / rclone / cloud mounts during default "All Drives" searches
-        None => paths::list_drives(&app.allowed_roots, &app.no_thumb_roots)
-            .into_iter()
-            .filter(|d| !d.is_cloud)
-            .map(|d| PathBuf::from(d.mount_point))
-            .collect(),
+        None => {
+            if q.use_media_roots.unwrap_or(false) && !snapshot.settings.media_roots.is_empty() {
+                let mut valid = Vec::new();
+                for mr in &snapshot.settings.media_roots {
+                    if let Ok(p) = validate_path(&app, mr) {
+                        if p.is_dir() && !paths::is_cloud_mount(&paths::display_path(&p), "", &app.no_thumb_roots) {
+                            valid.push(p);
+                        }
+                    }
+                }
+                if valid.is_empty() {
+                    paths::list_drives(&app.allowed_roots, &app.no_thumb_roots)
+                        .into_iter()
+                        .filter(|d| !d.is_cloud)
+                        .map(|d| PathBuf::from(d.mount_point))
+                        .collect()
+                } else {
+                    valid
+                }
+            } else {
+                // Skip Google Drive / rclone / cloud mounts during default "All Drives" searches
+                paths::list_drives(&app.allowed_roots, &app.no_thumb_roots)
+                    .into_iter()
+                    .filter(|d| !d.is_cloud)
+                    .map(|d| PathBuf::from(d.mount_point))
+                    .collect()
+            }
+        }
     };
 
     let query_str = q.q.unwrap_or_default();
@@ -990,7 +1014,6 @@ async fn api_fs_search(
     let kind = q.kind;
     let limit = q.limit.unwrap_or(100).clamp(1, 300);
     let hidden = q.hidden.unwrap_or(false);
-    let snapshot = app.store.snapshot().await;
     let root_label = if search_roots.len() == 1 {
         paths::display_path(&search_roots[0])
     } else {
@@ -1001,28 +1024,35 @@ async fn api_fs_search(
         let mut all = Vec::new();
         let mut total_scanned = 0usize;
         let mut any_trunc = false;
-        let per_root_budget = 2500u64 / (search_roots.len().max(1) as u64);
+        let per_root_budget = 3000u64 / (search_roots.len().max(1) as u64);
 
         for root in search_roots {
-            let remaining = limit.saturating_sub(all.len());
-            if remaining == 0 {
-                any_trunc = true;
-                break;
-            }
             let (mut res, sc, tr) = fs_ops::search_files(
                 &root,
                 &query_str,
                 kind.as_deref(),
                 hidden,
-                remaining,
+                limit,
                 &snapshot,
-                per_root_budget.max(600),
+                per_root_budget.max(800),
             );
             all.append(&mut res);
             total_scanned += sc;
             if tr {
                 any_trunc = true;
             }
+        }
+        if matches!(kind.as_deref(), Some("large")) {
+            all.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        } else if matches!(
+            kind.as_deref(),
+            Some("media") | Some("image") | Some("video") | Some("audio") | Some("ebook")
+        ) {
+            all.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+        }
+        if all.len() > limit {
+            all.truncate(limit);
+            any_trunc = true;
         }
         (all, total_scanned, any_trunc)
     })
@@ -1179,6 +1209,132 @@ async fn api_set_folder_color(
     Ok(Json(colors))
 }
 
+async fn api_save_settings(
+    State(app): State<AppState>,
+    Json(body): Json<AppSettings>,
+) -> Result<Json<AppSettings>, ApiError> {
+    let saved = app
+        .store
+        .update_settings(body)
+        .await
+        .map_err(|e| err(500, e))?;
+    Ok(Json(saved))
+}
+
+async fn api_clear_recents(State(app): State<AppState>) -> Result<Json<Vec<RecentItem>>, ApiError> {
+    let recents = app.store.clear_recents().await.map_err(|e| err(500, e))?;
+    Ok(Json(recents))
+}
+
+async fn api_cache_stats(State(app): State<AppState>) -> Result<Json<CacheStatsResponse>, ApiError> {
+    let dir = app.thumb_cache.as_ref().clone();
+    let (thumb_files, thumb_bytes) = tokio::task::spawn_blocking(move || {
+        let mut count = 0usize;
+        let mut bytes = 0u64;
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                if let Ok(m) = e.metadata() {
+                    if m.is_file() {
+                        count += 1;
+                        bytes = bytes.saturating_add(m.len());
+                    }
+                }
+            }
+        }
+        (count, bytes)
+    })
+    .await
+    .map_err(|e| err(500, e.to_string()))?;
+    Ok(Json(CacheStatsResponse {
+        thumb_files,
+        thumb_bytes,
+    }))
+}
+
+async fn api_cache_clear(State(app): State<AppState>) -> Result<Json<CacheStatsResponse>, ApiError> {
+    let dir = app.thumb_cache.as_ref().clone();
+    tokio::task::spawn_blocking(move || {
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    })
+    .await
+    .map_err(|e| err(500, e.to_string()))?;
+    Ok(Json(CacheStatsResponse {
+        thumb_files: 0,
+        thumb_bytes: 0,
+    }))
+}
+
+async fn api_archive_list(
+    State(app): State<AppState>,
+    Query(q): Query<PathQuery>,
+) -> Result<Json<ArchiveListResponse>, ApiError> {
+    let target = validate_path(&app, &q.path)?;
+    if !target.is_file() {
+        return Err(err(400, "Not a file"));
+    }
+    if paths::is_cloud_mount(&paths::display_path(&target), "", &app.no_thumb_roots) {
+        return Err(err(400, "Archive inspection disabled for cloud mounts"));
+    }
+    let res = tokio::task::spawn_blocking(move || fs_ops::list_archive_entries(&target))
+        .await
+        .map_err(|e| err(500, e.to_string()))?
+        .map_err(|e| err(400, format!("Could not read archive: {e}")))?;
+    Ok(Json(res))
+}
+
+#[derive(Deserialize)]
+struct ArchiveEntryQuery {
+    path: String,
+    index: usize,
+}
+
+async fn api_archive_entry(
+    State(app): State<AppState>,
+    Query(q): Query<ArchiveEntryQuery>,
+) -> Result<Response, ApiError> {
+    let target = validate_path(&app, &q.path)?;
+    if !target.is_file() {
+        return Err(err(400, "Not a file"));
+    }
+    if paths::is_cloud_mount(&paths::display_path(&target), "", &app.no_thumb_roots) {
+        return Err(err(404, "Disabled for cloud mounts"));
+    }
+    let idx = q.index;
+    let (bytes, mime) = tokio::task::spawn_blocking(move || fs_ops::read_archive_entry_bytes(&target, idx))
+        .await
+        .map_err(|e| err(500, e.to_string()))?
+        .map_err(|e| err(404, e.to_string()))?;
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, "public, max-age=86400")
+        .body(Body::from(bytes))
+        .map_err(|e| err(500, e.to_string()))
+}
+
+async fn api_archive_extract(
+    State(app): State<AppState>,
+    Json(body): Json<ExtractArchiveBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let target = validate_path(&app, &body.path)?;
+    if !target.is_file() {
+        return Err(err(400, "Not a file"));
+    }
+    let (dest, count) = tokio::task::spawn_blocking(move || fs_ops::extract_zip_safe(&target))
+        .await
+        .map_err(|e| err(500, e.to_string()))?
+        .map_err(|e| err(500, format!("Extract failed: {e}")))?;
+    Ok(Json(serde_json::json!({
+        "destination": paths::display_path(&dest),
+        "extractedFiles": count
+    })))
+}
+
 fn detect_lan_ip() -> Option<String> {
     let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     sock.connect("8.8.8.8:80").ok()?;
@@ -1251,6 +1407,8 @@ async fn main() {
         .route("/fs/metadata", get(api_fs_metadata))
         .route("/fs/hash", get(api_fs_hash))
         .route("/fs/text", get(api_fs_text))
+        .route("/fs/archive/list", get(api_archive_list))
+        .route("/fs/archive/extract", post(api_archive_extract))
         .route("/fs/upload", post(api_fs_upload))
         .route("/fs/mkdir", post(api_fs_mkdir))
         .route("/fs/rename", post(api_fs_rename))
@@ -1264,7 +1422,11 @@ async fn main() {
         .route("/tags/entries", get(api_tagged_entries))
         .route("/pins", post(api_add_pin).delete(api_remove_pin))
         .route("/recents", post(api_add_recent))
+        .route("/recents/clear", post(api_clear_recents))
         .route("/folders/color", post(api_set_folder_color))
+        .route("/settings", post(api_save_settings))
+        .route("/cache/stats", get(api_cache_stats))
+        .route("/cache/clear", post(api_cache_clear))
         .layer(CompressionLayer::new());
 
     // Keep binary streaming endpoints uncompressed so Content-Length & Range seeking stay exact.
@@ -1275,15 +1437,19 @@ async fn main() {
         .route("/fs/stream", get(api_fs_stream))
         .route("/fs/subtitle", get(api_fs_subtitle))
         .route("/fs/thumb", get(api_fs_thumb))
+        .route("/fs/archive/entry", get(api_archive_entry))
         .route("/fs/download", get(api_fs_download))
         .layer(DefaultBodyLimit::disable());
 
     let index_file = dist_dir.join("index.html");
     let spa_service = ServeDir::new(&dist_dir).not_found_service(ServeFile::new(index_file));
+    let spa_compressed = Router::new()
+        .fallback_service(spa_service)
+        .layer(CompressionLayer::new());
 
     let router = Router::new()
         .nest("/api", api)
-        .fallback_service(spa_service)
+        .fallback_service(spa_compressed)
         .layer(middleware::from_fn_with_state(
             app_state.clone(),
             auth_middleware,

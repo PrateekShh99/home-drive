@@ -1,4 +1,7 @@
 import type {
+  AppSettings,
+  ArchiveListResponse,
+  CacheStatsResponse,
   DriveInfo,
   EntryInfo,
   HashResponse,
@@ -120,15 +123,50 @@ export const api = {
     return withTokenQuery(`/api/fs/subtitle?${qs}`);
   },
 
-  search: (opts: { q?: string; root?: string; kind?: string; limit?: number; hidden?: boolean }) => {
+  search: (opts: {
+    q?: string;
+    root?: string;
+    kind?: string;
+    limit?: number;
+    hidden?: boolean;
+    useMediaRoots?: boolean;
+  }) => {
     const qs = new URLSearchParams();
     if (opts.q) qs.set('q', opts.q);
     if (opts.root) qs.set('root', opts.root);
     if (opts.kind) qs.set('kind', opts.kind);
     if (opts.limit) qs.set('limit', String(opts.limit));
     if (opts.hidden) qs.set('hidden', 'true');
+    if (opts.useMediaRoots) qs.set('use_media_roots', 'true');
     return request<SearchResponse>(`/api/fs/search?${qs}`);
   },
+
+  listArchive: (path: string) =>
+    request<ArchiveListResponse>(`/api/fs/archive/list?${new URLSearchParams({ path })}`),
+
+  extractArchive: (path: string) =>
+    request<{ destination: string; extractedFiles: number }>('/api/fs/archive/extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    }),
+
+  archiveEntryUrl: (path: string, index: number) =>
+    withTokenQuery(`/api/fs/archive/entry?${new URLSearchParams({ path, index: String(index) })}`),
+
+  saveSettings: (settings: AppSettings) =>
+    request<AppSettings>('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    }),
+
+  clearRecents: () =>
+    request<RecentItem[]>('/api/recents/clear', { method: 'POST' }),
+
+  getCacheStats: () => request<CacheStatsResponse>('/api/cache/stats'),
+
+  clearCache: () => request<CacheStatsResponse>('/api/cache/clear', { method: 'POST' }),
 
   mkdir: (parent: string, name: string) =>
     request<EntryInfo>('/api/fs/mkdir', {

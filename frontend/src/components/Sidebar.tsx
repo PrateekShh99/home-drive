@@ -2,29 +2,30 @@ import {
   Clock,
   FilmStrip,
   House,
-  Palette,
   PushPinSlash,
+  Sliders,
   X,
 } from '@phosphor-icons/react';
 import clsx from 'clsx';
-import { useState } from 'react';
 import { formatBytes } from '../lib/format';
 import { getFolderColorFilter } from '../lib/folderColors';
 import { getSystemIcon, sdIcons } from '../lib/sdIcons';
+import { getDriveAlias, isDriveHidden } from '../lib/settings';
 import { SD_THEMES, type SdTheme, useIsDarkTheme } from '../lib/theme';
-import type { DriveInfo, PinItem, SystemInfo, TabRoute } from '../lib/types';
+import type { AppSettings, DriveInfo, PinItem, SystemInfo, TabRoute } from '../lib/types';
 
 interface SidebarProps {
   system: SystemInfo | null;
   drives: DriveInfo[];
   pins: PinItem[];
   folderColors?: Record<string, string>;
+  settings: AppSettings;
   activeRoute: TabRoute;
   theme: SdTheme;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onNavigate: (route: TabRoute) => void;
-  onChangeTheme: (theme: SdTheme) => void;
+  onOpenSettings: () => void;
   onRemovePin: (path: string) => Promise<void>;
 }
 
@@ -49,19 +50,17 @@ export function Sidebar({
   drives,
   pins,
   folderColors,
+  settings,
   activeRoute,
   theme,
   mobileOpen,
   onCloseMobile,
   onNavigate,
-  onChangeTheme,
+  onOpenSettings,
   onRemovePin,
 }: SidebarProps) {
   const dark = useIsDarkTheme();
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // Pick a single most-specific sidebar match: longest matching Pinned folder wins over its parent Drive,
-  // and longest matching Drive mount wins over "/" (Linux).
   let activePinPath: string | null = null;
   let activeDriveId: string | null = null;
   if (activeRoute.type === 'browse') {
@@ -96,7 +95,7 @@ export function Sidebar({
 
   const rowClass = (active: boolean) =>
     clsx(
-      'group flex h-10 md:h-9 w-full min-w-0 items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] font-medium outline-none transition-all',
+      'group flex h-11 md:h-9 w-full min-w-0 items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] font-medium outline-none transition-all',
       active
         ? 'bg-accent/16 text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_26%,transparent)]'
         : 'text-ink-dull hover:bg-white/[0.06] light:hover:bg-black/[0.04] hover:text-ink',
@@ -105,17 +104,17 @@ export function Sidebar({
   const sectionLabel =
     'text-ink-faint px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.07em]';
 
-  const deviceName = system?.hostname || 'This PC';
-
+  const deviceName = settings.deviceName?.trim() || system?.hostname || 'Home Server';
   const currentThemeMeta = SD_THEMES.find((t) => t.id === theme) ?? SD_THEMES[0];
+  const visibleDrives = drives.filter((d) => !isDriveHidden(d, settings));
 
   const navBody = (
     <div className="glass-panel flex h-full flex-col overflow-hidden rounded-[24px] select-none">
       {/* Header height (56px) matches AddressBar & Inspector; inner rail (px-2.5 + px-2.5 = 20px) matches nav rows */}
-      <div className="glass-divider-b flex h-14 shrink-0 items-center justify-between gap-2 px-2.5 safe-pt">
+      <div className="glass-divider-b flex h-14 shrink-0 items-center gap-1.5 px-2.5 safe-pt">
         <button
           onClick={() => go({ type: 'home' })}
-          className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-full px-2.5 text-left transition-colors hover:bg-white/[0.05] light:hover:bg-black/[0.04]"
+          className="flex h-10 md:h-9 min-w-0 flex-1 items-center gap-2.5 rounded-full px-2.5 text-left transition-colors hover:bg-white/[0.05] light:hover:bg-black/[0.04]"
           title={`${deviceName} — Online`}
         >
           <img
@@ -127,15 +126,15 @@ export function Sidebar({
           <span className="text-ink min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-[-0.015em]">
             {deviceName}
           </span>
-          <span className="size-2 shrink-0 rounded-full bg-[#34d399] shadow-[0_0_0_3px_rgba(52,211,153,0.18)]" />
+          <span className="hidden md:inline-block size-2 shrink-0 rounded-full bg-[#34d399] shadow-[0_0_0_3px_rgba(52,211,153,0.18)]" />
         </button>
 
         <button
           onClick={onCloseMobile}
-          className="text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink flex size-8 items-center justify-center rounded-full md:hidden"
+          className="text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink flex size-10 shrink-0 items-center justify-center rounded-full md:hidden"
           aria-label="Close menu"
         >
-          <X size={16} weight="bold" />
+          <X size={17} weight="bold" />
         </button>
       </div>
 
@@ -172,8 +171,9 @@ export function Sidebar({
         <section className="space-y-1">
           <div className={sectionLabel}>Drives</div>
           <div className="space-y-0.5">
-            {drives.map((d) => {
+            {visibleDrives.map((d) => {
               const active = d.id === activeDriveId;
+              const alias = getDriveAlias(d, settings);
               return (
                 <button
                   key={d.id}
@@ -187,7 +187,7 @@ export function Sidebar({
                     className="size-[18px] shrink-0 object-contain"
                     draggable={false}
                   />
-                  <span className="flex-1 truncate">{d.label}</span>
+                  <span className="flex-1 truncate">{alias}</span>
                   <span className="text-ink-faint text-[11px] font-normal tabular-nums">
                     {formatBytes(d.availableBytes, 0)}
                   </span>
@@ -197,7 +197,7 @@ export function Sidebar({
           </div>
         </section>
 
-        {/* Pinned Folders (replaced Tags) */}
+        {/* Pinned Folders */}
         <section className="space-y-1">
           <div className={sectionLabel}>Pinned</div>
           {pins.length === 0 ? (
@@ -212,7 +212,7 @@ export function Sidebar({
                   <div
                     key={p.path}
                     className={clsx(
-                      'group flex h-10 md:h-9 items-center rounded-xl pr-1 transition-all',
+                      'group flex h-11 md:h-9 items-center rounded-xl pr-1 transition-all',
                       active
                         ? 'bg-accent/16 text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_26%,transparent)]'
                         : 'text-ink-dull hover:bg-white/[0.06] light:hover:bg-black/[0.04] hover:text-ink',
@@ -234,8 +234,9 @@ export function Sidebar({
                     </button>
                     <button
                       onClick={() => onRemovePin(p.path)}
-                      className="text-ink-faint hover:text-rose-400 hidden size-7 items-center justify-center rounded-lg group-hover:flex"
+                      className="text-ink-faint hover:text-rose-400 flex md:hidden md:group-hover:flex size-8 md:size-7 items-center justify-center rounded-lg"
                       title="Unpin"
+                      aria-label={`Unpin ${p.label}`}
                     >
                       <PushPinSlash size={13} weight="bold" />
                     </button>
@@ -247,57 +248,19 @@ export function Sidebar({
         </section>
       </nav>
 
-      {/* Theme popover — flat translucent surface (no nested backdrop-filter discoloration streak) */}
-      {settingsOpen && (
-        <div className="mx-2.5 mb-2.5 rounded-[18px] border border-white/[0.08] light:border-black/[0.07] bg-white/[0.05] light:bg-black/[0.04] p-2.5 space-y-2">
-          <div className="text-ink-faint flex items-center gap-1.5 px-1 text-[10.5px] font-semibold uppercase tracking-[0.07em]">
-            <Palette size={12} weight="bold" />
-            Theme
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {SD_THEMES.map((t, idx) => {
-              const shortLabel = t.label.replace(/^Spacedrive\s+/i, '');
-              const isOddLast = idx === SD_THEMES.length - 1 && SD_THEMES.length % 2 === 1;
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => onChangeTheme(t.id)}
-                  className={clsx(
-                    'flex h-8 items-center gap-2 rounded-full px-2.5 text-left text-[12px] font-medium transition-colors',
-                    isOddLast && 'col-span-2 justify-center',
-                    theme === t.id
-                      ? 'bg-accent/18 text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_32%,transparent)]'
-                      : 'text-ink-dull hover:bg-white/[0.07] light:hover:bg-black/[0.05] hover:text-ink',
-                  )}
-                >
-                  <span
-                    className="size-2.5 shrink-0 rounded-full border border-white/25 light:border-black/15"
-                    style={{ backgroundColor: t.swatch }}
-                  />
-                  <span className="truncate">{shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Full-row clickable Appearance button locked to the same 20px icon rail as nav rows */}
-      <div className="glass-divider-t flex h-12 shrink-0 items-center px-2.5 safe-pb">
+      {/* Full-row clickable Settings button locked to the 20px icon rail */}
+      <div className="glass-divider-t flex h-13 md:h-12 shrink-0 items-center px-2.5 safe-pb">
         <button
           type="button"
-          onClick={() => setSettingsOpen((v) => !v)}
-          className={clsx(
-            'flex h-8 w-full items-center gap-2.5 rounded-full px-2.5 text-left text-[13px] font-medium transition-colors',
-            settingsOpen
-              ? 'bg-accent/16 text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_26%,transparent)]'
-              : 'text-ink-dull hover:bg-white/[0.06] light:hover:bg-black/[0.04] hover:text-ink',
-          )}
-          title="Change theme"
-          aria-label="Appearance themes"
+          onClick={() => {
+            onCloseMobile();
+            onOpenSettings();
+          }}
+          className="text-ink-dull hover:bg-white/[0.06] light:hover:bg-black/[0.04] hover:text-ink flex h-10 md:h-8 w-full items-center gap-2.5 rounded-full px-2.5 text-left text-[13px] font-medium transition-colors"
+          aria-label="Open settings"
         >
-          <Palette size={15} weight={settingsOpen ? 'fill' : 'bold'} className={settingsOpen ? 'text-accent' : 'opacity-75'} />
-          <span className="flex-1 truncate">Appearance</span>
+          <Sliders size={15} weight="bold" className="opacity-75" />
+          <span className="flex-1 truncate">Settings</span>
           <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-normal text-ink-faint">
             <span>{currentThemeMeta.label.replace(/^Spacedrive\s+/i, '')}</span>
             <span

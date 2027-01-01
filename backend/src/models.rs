@@ -151,6 +151,27 @@ pub struct RecentItem {
     pub visited_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppSettings {
+    pub device_name: Option<String>,
+    /// Normalized mount point -> custom label
+    pub drive_aliases: HashMap<String, String>,
+    /// Normalized mount points hidden from Home & Sidebar
+    pub hidden_drives: Vec<String>,
+    /// Normalized mount point -> external web URL (e.g. https://drive.google.com)
+    pub drive_links: HashMap<String, String>,
+    /// Custom folders scanned by the Media tab (empty = all local drives)
+    pub media_roots: Vec<String>,
+    pub default_view: Option<String>,
+    pub default_sort: Option<String>,
+    pub default_sort_dir: Option<String>,
+    pub grid_density: Option<String>,
+    pub show_extensions: Option<bool>,
+    pub auto_sub_lang: Option<String>,
+    pub autoplay_video: Option<bool>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StateData {
@@ -162,6 +183,8 @@ pub struct StateData {
     /// Normalized folder path -> color preset id ("purple" | "green" | etc.)
     #[serde(default)]
     pub folder_colors: HashMap<String, String>,
+    #[serde(default)]
+    pub settings: AppSettings,
 }
 
 impl Default for StateData {
@@ -198,6 +221,7 @@ impl Default for StateData {
             pins: Vec::new(),
             recents: Vec::new(),
             folder_colors: HashMap::new(),
+            settings: AppSettings::default(),
         }
     }
 }
@@ -284,6 +308,39 @@ pub struct AddRecentBody {
 pub struct FolderColorBody {
     pub path: String,
     pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveEntry {
+    pub index: usize,
+    pub name: String,
+    pub size_bytes: u64,
+    pub is_dir: bool,
+    pub is_image: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveListResponse {
+    pub path: String,
+    pub total_count: usize,
+    pub total_uncompressed_bytes: u64,
+    pub truncated: bool,
+    pub entries: Vec<ArchiveEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheStatsResponse {
+    pub thumb_files: usize,
+    pub thumb_bytes: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractArchiveBody {
+    pub path: String,
 }
 
 #[derive(Debug, Serialize)]

@@ -143,12 +143,49 @@ export interface RecentItem {
   visitedAt: string;
 }
 
+export interface AppSettings {
+  deviceName?: string | null;
+  driveAliases: Record<string, string>;
+  hiddenDrives: string[];
+  driveLinks: Record<string, string>;
+  mediaRoots: string[];
+  defaultView?: ViewMode | null;
+  defaultSort?: SortField | null;
+  defaultSortDir?: SortDir | null;
+  gridDensity?: 'compact' | 'comfortable' | 'large' | null;
+  showExtensions?: boolean | null;
+  autoSubLang?: string | null;
+  autoplayVideo?: boolean | null;
+}
+
 export interface StateData {
   tags: TagDef[];
   tagAssignments: Record<string, string[]>;
   pins: PinItem[];
   recents: RecentItem[];
   folderColors: Record<string, string>;
+  settings?: AppSettings;
+}
+
+export interface ArchiveEntry {
+  index: number;
+  name: string;
+  sizeBytes: number;
+  isDir: boolean;
+  isImage: boolean;
+}
+
+export interface ArchiveListResponse {
+  path: string;
+  totalCount: number;
+  totalUncompressedBytes: number;
+  truncated: boolean;
+  entries: ArchiveEntry[];
+}
+
+export interface CacheStatsResponse {
+  thumbFiles: number;
+  thumbBytes: number;
 }
 
 export interface AudioTrack {

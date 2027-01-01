@@ -116,7 +116,7 @@ export function getSystemIcon(isWindows: boolean, dark: boolean): string {
 }
 
 export function supportsThumbnail(kind: FileKind, extension?: string): boolean {
-  if (kind === 'image' || kind === 'video') return true;
+  if (kind === 'image' || kind === 'video' || kind === 'audio') return true;
   const ext = (extension || '').toLowerCase();
   return ext === 'cbz' || ext === 'epub';
 }

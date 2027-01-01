@@ -1,9 +1,10 @@
-import { Clock, MagnifyingGlass } from '@phosphor-icons/react';
+import { ArrowSquareOut, Clock, MagnifyingGlass } from '@phosphor-icons/react';
 import { formatBytes, formatRelativeDate, usagePercent } from '../lib/format';
 import { getFolderColorFilter } from '../lib/folderColors';
 import { sdIcons } from '../lib/sdIcons';
+import { getDriveAlias, getDriveLink, isDriveHidden } from '../lib/settings';
 import { useIsDarkTheme } from '../lib/theme';
-import type { DriveInfo, RecentItem, SystemInfo, TabRoute } from '../lib/types';
+import type { AppSettings, DriveInfo, RecentItem, SystemInfo, TabRoute } from '../lib/types';
 import { FileIcon } from './FileIcon';
 
 interface DrivesDashboardProps {
@@ -11,7 +12,9 @@ interface DrivesDashboardProps {
   drives: DriveInfo[];
   recents: RecentItem[];
   folderColors?: Record<string, string>;
+  settings: AppSettings;
   onNavigate: (route: TabRoute) => void;
+  onOpenRecent: (item: RecentItem) => void;
   onOpenCommandPalette: () => void;
 }
 
@@ -20,21 +23,25 @@ export function DrivesDashboard({
   drives,
   recents,
   folderColors,
+  settings,
   onNavigate,
+  onOpenRecent,
   onOpenCommandPalette,
 }: DrivesDashboardProps) {
   const dark = useIsDarkTheme();
-  const totalBytes = system?.totalBytes ?? drives.reduce((s, d) => s + d.totalBytes, 0);
-  const availBytes = system?.availableBytes ?? drives.reduce((s, d) => s + d.availableBytes, 0);
+  const visibleDrives = drives.filter((d) => !isDriveHidden(d, settings));
+  const totalBytes = visibleDrives.reduce((s, d) => s + d.totalBytes, 0) || system?.totalBytes || 0;
+  const availBytes = visibleDrives.reduce((s, d) => s + d.availableBytes, 0) || system?.availableBytes || 0;
+  const deviceName = settings.deviceName?.trim() || system?.hostname || 'Home Server';
 
   return (
-    <div className="h-full overflow-y-auto px-5 py-7 sm:px-9 sm:py-10 pb-28 md:pb-12">
-      <div className="mx-auto w-full max-w-[880px] space-y-9">
+    <div className="no-scrollbar h-full overflow-y-auto px-4 sm:px-9 pt-6 sm:pt-10 pb-32 md:pb-12">
+      <div className="mx-auto w-full max-w-[880px] space-y-8 sm:space-y-9">
         {/* Quiet minimal header */}
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-ink text-[26px] sm:text-[30px] font-semibold tracking-[-0.025em] leading-none">
-              {system?.hostname || 'This PC'}
+              {deviceName}
             </h1>
             <p className="text-ink-dull mt-2 text-[13.5px] tabular-nums leading-none">
               {formatBytes(availBytes, 0)} free of {formatBytes(totalBytes, 0)}
@@ -43,7 +50,7 @@ export function DrivesDashboard({
 
           <button
             onClick={onOpenCommandPalette}
-            className="glass-card text-ink-dull hover:text-ink flex h-11 sm:h-10 w-full sm:w-[250px] items-center gap-2.5 rounded-xl px-3.5 text-left text-[13.5px] transition-all active:scale-[0.99]"
+            className="glass-card text-ink-dull hover:text-ink flex h-11 sm:h-10 w-full sm:w-[250px] items-center gap-2.5 rounded-full sm:rounded-xl px-4 sm:px-3.5 text-left text-[13.5px] transition-all active:scale-[0.99]"
           >
             <MagnifyingGlass size={15} weight="bold" className="text-ink-faint shrink-0" />
             <span className="flex-1 truncate">Search…</span>
@@ -59,26 +66,35 @@ export function DrivesDashboard({
             Drives
           </div>
 
-          {drives.length === 0 ? (
+          {visibleDrives.length === 0 ? (
             <div className="glass-card text-ink-faint rounded-2xl py-14 text-center text-sm">
-              No mounted drives found.
+              No visible drives. Manage visibility in Settings.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-              {drives.map((drive) => {
+              {visibleDrives.map((drive) => {
                 const pct = usagePercent(drive.usedBytes, drive.totalBytes);
+                const alias = getDriveAlias(drive, settings);
+                const extLink = getDriveLink(drive, settings);
                 const subtitle = [drive.mountPoint, drive.isCloud ? 'Cloud' : drive.diskKind]
                   .filter(Boolean)
                   .join(' · ');
 
                 return (
-                  <button
+                  <div
                     key={drive.id}
-                    type="button"
                     onClick={() => onNavigate({ type: 'browse', path: drive.mountPoint })}
-                    className="glass-card group flex flex-col gap-5 rounded-2xl p-5 text-left transition-all active:scale-[0.985]"
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onNavigate({ type: 'browse', path: drive.mountPoint });
+                      }
+                    }}
+                    className="glass-card group relative flex cursor-pointer flex-col gap-5 rounded-[20px] p-5 text-left transition-all active:scale-[0.985]"
                   >
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-3.5">
                       <img
                         src={drive.isCloud ? sdIcons.drive(dark) : sdIcons.hdd(dark)}
                         alt=""
@@ -87,12 +103,26 @@ export function DrivesDashboard({
                       />
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="text-ink truncate text-[15px] font-semibold tracking-[-0.01em] leading-tight">
-                          {drive.label}
+                          {alias}
                         </div>
-                        <div className="text-ink-faint truncate font-mono text-[11.5px] leading-tight">
+                        <div className="text-ink-faint truncate font-mono text-[11px] leading-tight">
                           {subtitle}
                         </div>
                       </div>
+
+                      {extLink && (
+                        <a
+                          href={extLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-ink-dull hover:bg-white/[0.1] light:hover:bg-black/[0.06] hover:text-accent flex size-9 shrink-0 items-center justify-center rounded-full transition-colors"
+                          title={`Open ${extLink}`}
+                          aria-label={`Open ${alias} web link`}
+                        >
+                          <ArrowSquareOut size={16} weight="bold" />
+                        </a>
+                      )}
                     </div>
 
                     <div className="space-y-2.5">
@@ -111,14 +141,14 @@ export function DrivesDashboard({
                         </span>
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
           )}
         </section>
 
-        {/* Recent — only rendered when history exists */}
+        {/* Recent — tapping files opens preview directly, folders navigate */}
         {recents.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center justify-between px-1">
@@ -129,27 +159,22 @@ export function DrivesDashboard({
               <button
                 type="button"
                 onClick={() => onNavigate({ type: 'recents' })}
-                className="text-ink-dull hover:text-ink text-xs font-medium transition-colors"
+                className="text-ink-dull hover:text-ink -my-1 px-2 py-1.5 text-xs font-medium transition-colors"
               >
                 See all
               </button>
             </div>
-            <div className="glass-card divide-y divide-white/[0.06] light:divide-black/[0.06] overflow-hidden rounded-2xl">
-              {recents.slice(0, 5).map((r) => (
+            <div className="glass-card divide-y divide-white/[0.06] light:divide-black/[0.06] overflow-hidden rounded-[20px]">
+              {recents.slice(0, 6).map((r) => (
                 <button
                   key={r.path}
                   type="button"
-                  onClick={() =>
-                    onNavigate({
-                      type: 'browse',
-                      path: r.isDir ? r.path : r.path.replace(/[\\/][^\\/]+$/, ''),
-                    })
-                  }
-                  className="hover:bg-white/[0.05] light:hover:bg-black/[0.03] flex h-12 w-full items-center gap-3 px-4 text-left transition-colors"
+                  onClick={() => onOpenRecent(r)}
+                  className="hover:bg-white/[0.05] light:hover:bg-black/[0.03] flex min-h-13 sm:h-12 w-full items-center gap-3 px-4 text-left transition-colors"
                 >
                   <FileIcon
                     kind={r.kind}
-                    size={20}
+                    size={22}
                     colorFilter={r.isDir ? getFolderColorFilter(r.path, folderColors) : undefined}
                   />
                   <span className="text-ink flex-1 truncate text-[13.5px] font-medium">

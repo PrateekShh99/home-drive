@@ -25,6 +25,7 @@ interface AddressBarProps {
   canUp: boolean;
   loading: boolean;
   pageTitle?: string;
+  driveAliasForMount?: (mountPath: string, fallback: string) => string;
   onBack: () => void;
   onForward: () => void;
   onUp: () => void;
@@ -44,6 +45,7 @@ export function AddressBar({
   canUp,
   loading,
   pageTitle,
+  driveAliasForMount,
   onBack,
   onForward,
   onUp,
@@ -99,21 +101,30 @@ export function AddressBar({
 
   const iconBtn = (enabled = true) =>
     clsx(
-      'flex size-9 shrink-0 items-center justify-center rounded-full transition-all',
+      'flex size-10 sm:size-9 shrink-0 items-center justify-center rounded-full transition-all',
       enabled
         ? 'text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink active:scale-95'
         : 'text-ink-faint/35 cursor-not-allowed',
     );
 
+  const labelForCrumb = (c: Breadcrumb) =>
+    c.isDrive && driveAliasForMount ? driveAliasForMount(c.path, c.label) : c.label;
+
+  const mobileTitle =
+    route.type === 'home'
+      ? 'Home'
+      : route.type === 'browse' && breadcrumbs.length > 0
+        ? labelForCrumb(breadcrumbs[breadcrumbs.length - 1])
+        : pageTitle || 'Files';
+
   return (
-    /* Exact h-14 (56px) matching Sidebar header so all horizontal hairlines align seamlessly */
-    <header className="glass-divider-b flex h-14 shrink-0 items-center gap-1.5 sm:gap-2 px-3 sm:px-4 safe-pt">
+    <header className="glass-divider-b flex h-14 shrink-0 items-center gap-1 sm:gap-2 px-2 sm:px-4 safe-pt">
       <button onClick={onOpenMobileMenu} className={clsx(iconBtn(), 'md:hidden')} aria-label="Open menu">
-        <List size={18} weight="bold" />
+        <List size={19} weight="bold" />
       </button>
 
       <button onClick={onBack} disabled={!canBack} className={iconBtn(canBack)} title="Back (Alt+←)" aria-label="Back">
-        <ArrowLeft size={16} weight="bold" />
+        <ArrowLeft size={17} weight="bold" />
       </button>
       <button
         onClick={onForward}
@@ -134,7 +145,7 @@ export function AddressBar({
         <ArrowUp size={16} weight="bold" />
       </button>
 
-      {/* Dual-mode frosted address pill */}
+      {/* Dual-mode frosted address pill (desktop breadcrumbs, compact tap-to-edit title on iPhone) */}
       <div className="relative flex-1 min-w-0 mx-0.5">
         {editing ? (
           <form onSubmit={submitPath} className="flex items-center">
@@ -147,79 +158,95 @@ export function AddressBar({
                 if (e.key === 'Escape') setEditing(false);
               }}
               placeholder="Enter path…"
-              className="border-accent text-ink h-9 w-full rounded-full border bg-black/25 light:bg-white/80 px-4 pr-10 font-mono text-xs outline-none ring-2 ring-accent/20"
+              className="border-accent text-ink h-10 sm:h-9 w-full rounded-full border bg-black/30 light:bg-white/85 px-4 pr-10 font-mono text-base sm:text-xs outline-none ring-2 ring-accent/20"
             />
             <button
               type="submit"
               onMouseDown={(e) => e.preventDefault()}
-              className="text-accent hover:bg-accent/15 absolute right-1.5 flex size-6 items-center justify-center rounded-full"
+              className="text-accent hover:bg-accent/15 absolute right-1.5 flex size-7 items-center justify-center rounded-full"
               aria-label="Go"
             >
-              <ArrowElbowDownLeft size={13} weight="bold" />
+              <ArrowElbowDownLeft size={14} weight="bold" />
             </button>
           </form>
         ) : (
-          <div
-            onClick={(e) => {
-              if (e.target === e.currentTarget && route.type === 'browse') setEditing(true);
-            }}
-            className="flex h-9 w-full cursor-text items-center rounded-full border border-white/[0.07] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] px-1 transition-colors hover:border-white/[0.14]"
-          >
-            <div ref={scrollRef} className="no-scrollbar flex flex-1 min-w-0 items-center overflow-x-auto">
-              <button
-                onClick={onHome}
-                className="text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors"
-                title="Home"
-              >
-                <House size={13} weight="bold" />
-                <span className="hidden sm:inline">Home</span>
-              </button>
+          <>
+            {/* Compact iPhone pill — tap to edit raw path */}
+            <button
+              type="button"
+              onClick={() => {
+                if (route.type === 'browse') setEditing(true);
+                else onHome();
+              }}
+              className="sm:hidden flex h-10 w-full items-center justify-center gap-1.5 rounded-full border border-white/[0.07] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] px-3.5 text-[14px] font-semibold text-ink active:scale-[0.99]"
+            >
+              <span className="truncate">{mobileTitle}</span>
+              {route.type === 'browse' && <PencilSimple size={12} weight="bold" className="text-ink-faint shrink-0" />}
+            </button>
 
-              {route.type === 'browse' &&
-                breadcrumbs.map((crumb, idx) => {
-                  const isLast = idx === breadcrumbs.length - 1;
-                  return (
-                    <div key={crumb.path} className="flex shrink-0 items-center">
-                      <CaretRight size={10} weight="bold" className="text-ink-faint mx-1 opacity-70" />
-                      <button
-                        onClick={() => onNavigatePath(crumb.path)}
-                        className={clsx(
-                          'flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors',
-                          isLast
-                            ? 'bg-accent/16 text-ink font-semibold shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_26%,transparent)]'
-                            : 'text-ink-dull hover:bg-white/[0.07] light:hover:bg-black/[0.04] hover:text-ink font-medium',
-                        )}
-                      >
-                        {crumb.isDrive && (
-                          <img src={sdIcons.hdd(dark)} alt="" className="size-3.5 shrink-0 object-contain" />
-                        )}
-                        <span className="max-w-[160px] truncate">{crumb.label}</span>
-                      </button>
-                    </div>
-                  );
-                })}
+            {/* Full desktop breadcrumb bar */}
+            <div
+              onClick={(e) => {
+                if (e.target === e.currentTarget && route.type === 'browse') setEditing(true);
+              }}
+              className="hidden sm:flex h-9 w-full cursor-text items-center rounded-full border border-white/[0.07] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] px-1 transition-colors hover:border-white/[0.14]"
+            >
+              <div ref={scrollRef} className="no-scrollbar flex flex-1 min-w-0 items-center overflow-x-auto">
+                <button
+                  onClick={onHome}
+                  className="text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors"
+                  title="Home"
+                >
+                  <House size={13} weight="bold" />
+                  <span>Home</span>
+                </button>
 
-              {route.type !== 'browse' && route.type !== 'home' && pageTitle && (
-                <div className="flex shrink-0 items-center">
-                  <CaretRight size={10} weight="bold" className="text-ink-faint mx-1 opacity-70" />
-                  <span className="bg-accent/16 text-ink flex h-7 items-center rounded-full px-2.5 text-xs font-semibold shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_26%,transparent)]">
-                    {pageTitle}
-                  </span>
-                </div>
+                {route.type === 'browse' &&
+                  breadcrumbs.map((crumb, idx) => {
+                    const isLast = idx === breadcrumbs.length - 1;
+                    return (
+                      <div key={crumb.path} className="flex shrink-0 items-center">
+                        <CaretRight size={10} weight="bold" className="text-ink-faint mx-1 opacity-70" />
+                        <button
+                          onClick={() => onNavigatePath(crumb.path)}
+                          className={clsx(
+                            'flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors',
+                            isLast
+                              ? 'bg-accent/16 text-ink font-semibold shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_26%,transparent)]'
+                              : 'text-ink-dull hover:bg-white/[0.07] light:hover:bg-black/[0.04] hover:text-ink font-medium',
+                          )}
+                        >
+                          {crumb.isDrive && (
+                            <img src={sdIcons.hdd(dark)} alt="" className="size-3.5 shrink-0 object-contain" />
+                          )}
+                          <span className="max-w-[180px] truncate">{labelForCrumb(crumb)}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                {route.type !== 'browse' && route.type !== 'home' && pageTitle && (
+                  <div className="flex shrink-0 items-center">
+                    <CaretRight size={10} weight="bold" className="text-ink-faint mx-1 opacity-70" />
+                    <span className="bg-accent/16 text-ink flex h-7 items-center rounded-full px-2.5 text-xs font-semibold shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_26%,transparent)]">
+                      {pageTitle}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {route.type === 'browse' && (
+                <button
+                  onClick={() => setEditing(true)}
+                  className="text-ink-faint hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink ml-1 flex size-7 shrink-0 items-center justify-center rounded-full transition-colors"
+                  title="Edit path (Ctrl+L)"
+                  aria-label="Edit path"
+                >
+                  <PencilSimple size={12} weight="bold" />
+                </button>
               )}
             </div>
-
-            {route.type === 'browse' && (
-              <button
-                onClick={() => setEditing(true)}
-                className="text-ink-faint hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink ml-1 flex size-7 shrink-0 items-center justify-center rounded-full transition-colors"
-                title="Edit path (Ctrl+L)"
-                aria-label="Edit path"
-              >
-                <PencilSimple size={12} weight="bold" />
-              </button>
-            )}
-          </div>
+          </>
         )}
       </div>
 
@@ -232,7 +259,7 @@ export function AddressBar({
         <ArrowClockwise size={15} weight="bold" />
       </button>
       <button onClick={onOpenSearch} className={iconBtn()} title="Search (Ctrl+K)" aria-label="Search">
-        <MagnifyingGlass size={16} weight="bold" />
+        <MagnifyingGlass size={17} weight="bold" />
       </button>
     </header>
   );

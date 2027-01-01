@@ -1,4 +1,5 @@
 import {
+  CheckSquare,
   Columns,
   Copy,
   Eye,
@@ -8,7 +9,10 @@ import {
   House,
   List,
   MagnifyingGlass,
+  Pause,
+  Play,
   Plus,
+  SortAscending,
   SquaresFour,
   Swap,
   Trash,
@@ -18,22 +22,27 @@ import {
 import { TabBar as SdTabBar, TabBarItem } from '@spacedrive/primitives';
 import clsx from 'clsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActionModalsPlaceholder } from './components/ActionModalsHelper';
+import { AuthModal, ConfirmDeleteModal, TextPromptModal, TransferModal } from './components/ActionModals';
 import { AddressBar } from './components/AddressBar';
 import { CommandPalette } from './components/CommandPalette';
 import { DrivesDashboard } from './components/DrivesDashboard';
 import { ExplorerView } from './components/ExplorerView';
+import { FileIcon } from './components/FileIcon';
 import { InspectorPanel } from './components/InspectorPanel';
 import { PreviewModal } from './components/PreviewModal';
+import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
-import { api, setAuthToken } from './lib/api';
-import { formatBytes, shortNameFromPath } from './lib/format';
+import { api, getAuthToken, setAuthToken } from './lib/api';
+import { formatBytes } from './lib/format';
+import { emptySettings, getDriveAlias, normDriveKey } from './lib/settings';
 import { applyTheme, getSavedTheme, type SdTheme } from './lib/theme';
 import type {
+  AppSettings,
   Breadcrumb,
   DriveInfo,
   EntryInfo,
   ExplorerTab,
+  RecentItem,
   SortDir,
   SortField,
   StateData,
@@ -41,6 +50,12 @@ import type {
   TabRoute,
   ViewMode,
 } from './lib/types';
+
+function shortNameFromPath(p: string): string {
+  const clean = p.replace(/[\\/]+$/, '');
+  const parts = clean.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || p || 'Drive';
+}
 
 function routeTitle(route: TabRoute): string {
   switch (route.type) {
@@ -76,17 +91,11 @@ function makeTab(route: TabRoute = { type: 'home' }, title = 'Home'): ExplorerTa
   };
 }
 
-function routeToHash(route: TabRoute): string {
-  if (route.type === 'home') return '#/';
-  if (route.type === 'browse') return `#/browse?path=${encodeURIComponent(route.path)}`;
-  return `#/${route.type}`;
-}
-
 function hashToRoute(): TabRoute {
-  const raw = window.location.hash.replace(/^#/, '');
-  if (!raw || raw === '/') return { type: 'home' };
-  const [pathname, search = ''] = raw.split('?');
-  const qs = new URLSearchParams(search);
+  const h = window.location.hash.replace(/^#/, '');
+  if (!h || h === '/') return { type: 'home' };
+  const [pathname, search] = h.split('?');
+  const qs = new URLSearchParams(search ?? '');
   if (pathname === '/browse' && qs.get('path')) {
     return { type: 'browse', path: qs.get('path')! };
   }
@@ -98,7 +107,6 @@ function hashToRoute(): TabRoute {
 
 export default function App() {
   const [theme, setTheme] = useState<SdTheme>(() => getSavedTheme());
-
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
@@ -111,15 +119,16 @@ export default function App() {
     pins: [],
     recents: [],
     folderColors: {},
+    settings: emptySettings(),
   });
+  const settings: AppSettings = state.settings ?? emptySettings();
   const [authNeeded, setAuthNeeded] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // Sync browser tab title to real device name
+  const displayDeviceName = settings.deviceName?.trim() || system?.hostname || 'Home Server';
   useEffect(() => {
-    if (system?.hostname) {
-      document.title = system.hostname;
-    }
-  }, [system?.hostname]);
+    document.title = displayDeviceName;
+  }, [displayDeviceName]);
 
   const [tabs, setTabs] = useState<ExplorerTab[]>(() => {
     const initial = hashToRoute();
@@ -146,7 +155,11 @@ export default function App() {
   });
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
+  const [mediaFilter, setMediaFilter] = useState<'media' | 'image' | 'video' | 'audio'>('media');
+  const [recentsFilter, setRecentsFilter] = useState<'all' | 'files' | 'folders'>('all');
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
 
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
   const [inspectorEntry, setInspectorEntry] = useState<EntryInfo | null>(null);
@@ -155,6 +168,11 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<EntryInfo | null>(null);
 
+  // Persistent mini background audio player
+  const [miniAudio, setMiniAudio] = useState<EntryInfo | null>(null);
+  const [miniPaused, setMiniPaused] = useState(false);
+  const miniAudioRef = useRef<HTMLAudioElement>(null);
+
   const [mkdirOpen, setMkdirOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<EntryInfo | null>(null);
   const [deleteTargets, setDeleteTargets] = useState<string[]>([]);
@@ -162,18 +180,21 @@ export default function App() {
     mode: null,
     sources: [],
   });
-
-  const [draggingFiles, setDraggingFiles] = useState(false);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const toastTimer = useRef<number | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const recentsRef = useRef(state.recents);
+  const navSeqRef = useRef(0);
+  const defaultsAppliedRef = useRef(false);
+  useEffect(() => {
+    recentsRef.current = state.recents;
+  }, [state.recents]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2600);
   }, []);
 
   useEffect(() => {
@@ -185,7 +206,14 @@ export default function App() {
       const [sys, drv, st] = await Promise.all([api.getSystem(), api.getDrives(), api.getState()]);
       setSystem(sys);
       setDrives(drv);
-      setState(st);
+      const mergedSettings: AppSettings = { ...emptySettings(), ...(st.settings ?? {}) };
+      setState({ ...st, folderColors: st.folderColors ?? {}, settings: mergedSettings });
+      if (!defaultsAppliedRef.current) {
+        defaultsAppliedRef.current = true;
+        if (mergedSettings.defaultView) setViewMode(mergedSettings.defaultView);
+        if (mergedSettings.defaultSort) setSortField(mergedSettings.defaultSort);
+        if (mergedSettings.defaultSortDir) setSortDir(mergedSettings.defaultSortDir);
+      }
       setAuthNeeded(false);
     } catch (e) {
       const status = (e as { status?: number }).status;
@@ -198,33 +226,35 @@ export default function App() {
   }, [showToast]);
 
   useEffect(() => {
+    const qs = new URLSearchParams(window.location.search);
+    const tok = qs.get('token');
+    if (tok) {
+      setAuthToken(tok);
+      window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+    } else if (getAuthToken()) {
+      setAuthToken(getAuthToken());
+    }
     loadMeta();
   }, [loadMeta]);
 
-  const recentsRef = useRef(state.recents);
-  const navSeqRef = useRef(0);
-  useEffect(() => {
-    recentsRef.current = state.recents;
-  }, [state.recents]);
+  const activeRouteType = activeTab.route.type;
+  const activeRoutePath = activeTab.route.type === 'browse' ? activeTab.route.path : '';
 
   const loadActiveView = useCallback(async () => {
-    const r = activeTab.route;
-    window.history.replaceState(null, '', routeToHash(r));
     setErrorMsg(null);
-
-    if (r.type === 'home') {
+    if (activeRouteType === 'home') {
       setEntries([]);
       setBreadcrumbs([]);
       setCurrentPath('');
       setParentPath(null);
-      setSelectedPaths(new Set());
+      setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      if (r.type === 'browse') {
-        const res = await api.listDir(r.path, sortField, sortDir, showHidden);
+      if (activeRouteType === 'browse') {
+        const res = await api.listDir(activeRoutePath, sortField, sortDir, showHidden);
         setEntries(res.entries);
         setBreadcrumbs(res.breadcrumbs);
         setCurrentPath(res.path);
@@ -235,28 +265,49 @@ export default function App() {
           size: res.totalSizeBytes,
           elapsedMs: res.elapsedMs,
         });
-        setTabs((prev) =>
-          prev.map((t) =>
+        const label = shortNameFromPath(res.path);
+        setTabs((prev) => {
+          const cur = prev.find((t) => t.id === activeTab.id);
+          if (!cur) return prev;
+          if (cur.title === label && cur.route.type === 'browse' && cur.route.path === res.path) {
+            return prev;
+          }
+          return prev.map((t) =>
             t.id === activeTab.id
-              ? { ...t, title: res.breadcrumbs[res.breadcrumbs.length - 1]?.label ?? shortNameFromPath(res.path) }
+              ? { ...t, title: label, route: { type: 'browse', path: res.path } }
               : t,
-          ),
-        );
-      } else if (r.type === 'media') {
-        const res = await api.search({ kind: 'media', limit: 200, hidden: showHidden });
+          );
+        });
+      } else if (activeRouteType === 'media') {
+        const res = await api.search({
+          kind: mediaFilter,
+          limit: 200,
+          hidden: showHidden,
+          useMediaRoots: true,
+        });
         setEntries(res.results);
         setBreadcrumbs([]);
         setCurrentPath('');
         setParentPath(null);
-        setListStats({ folders: 0, files: res.results.length, size: res.results.reduce((s, e) => s + e.sizeBytes, 0), elapsedMs: res.elapsedMs });
-      } else if (r.type === 'large') {
+        setListStats({
+          folders: 0,
+          files: res.results.length,
+          size: res.results.reduce((s, e) => s + e.sizeBytes, 0),
+          elapsedMs: res.elapsedMs,
+        });
+      } else if (activeRouteType === 'large') {
         const res = await api.search({ kind: 'large', limit: 150, hidden: showHidden });
         setEntries(res.results);
         setBreadcrumbs([]);
         setCurrentPath('');
         setParentPath(null);
-        setListStats({ folders: 0, files: res.results.length, size: res.results.reduce((s, e) => s + e.sizeBytes, 0), elapsedMs: res.elapsedMs });
-      } else if (r.type === 'recents') {
+        setListStats({
+          folders: 0,
+          files: res.results.length,
+          size: res.results.reduce((s, e) => s + e.sizeBytes, 0),
+          elapsedMs: res.elapsedMs,
+        });
+      } else if (activeRouteType === 'recents') {
         const built = await Promise.all(
           recentsRef.current.slice(0, 40).map((item) => api.stat(item.path).catch(() => null)),
         );
@@ -283,7 +334,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [activeTab.id, activeTab.route, sortField, sortDir, showHidden]);
+  }, [activeTab.id, activeRouteType, activeRoutePath, sortField, sortDir, showHidden, mediaFilter]);
 
   useEffect(() => {
     loadActiveView();
@@ -308,6 +359,8 @@ export default function App() {
   const navigate = useCallback(
     (route: TabRoute) => {
       setSelectedPaths(new Set());
+      setMultiSelectMode(false);
+      setSortMenuOpen(false);
       setInspectorMobileOpen(false);
       syncInspectorToRoute(route);
       setTabs((prev) =>
@@ -335,6 +388,7 @@ export default function App() {
     if (!cur || cur.historyIndex <= 0) return;
     const targetRoute = cur.history[cur.historyIndex - 1];
     setSelectedPaths(new Set());
+    setMultiSelectMode(false);
     setInspectorMobileOpen(false);
     syncInspectorToRoute(targetRoute);
     setTabs((prev) =>
@@ -351,6 +405,7 @@ export default function App() {
     if (!cur || cur.historyIndex >= cur.history.length - 1) return;
     const targetRoute = cur.history[cur.historyIndex + 1];
     setSelectedPaths(new Set());
+    setMultiSelectMode(false);
     setInspectorMobileOpen(false);
     syncInspectorToRoute(targetRoute);
     setTabs((prev) =>
@@ -363,11 +418,8 @@ export default function App() {
   }, [activeTabId, tabs, syncInspectorToRoute]);
 
   const goUp = () => {
-    if (parentPath) {
-      navigate({ type: 'browse', path: parentPath });
-    } else if (activeTab.route.type !== 'home') {
-      navigate({ type: 'home' });
-    }
+    if (parentPath) navigate({ type: 'browse', path: parentPath });
+    else if (activeTab.route.type !== 'home') navigate({ type: 'home' });
   };
 
   const addTab = () => {
@@ -380,9 +432,7 @@ export default function App() {
     setTabs((prev) => {
       if (prev.length === 1) return prev;
       const next = prev.filter((t) => t.id !== id);
-      if (activeTabId === id) {
-        setActiveTabId(next[next.length - 1].id);
-      }
+      if (activeTabId === id) setActiveTabId(next[next.length - 1].id);
       return next;
     });
   };
@@ -401,23 +451,22 @@ export default function App() {
       } else if (e.altKey && e.key === 'ArrowRight') {
         e.preventDefault();
         goForward();
-      } else if (e.key === 'Escape' && paletteOpen) {
-        setPaletteOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [goBack, goForward, paletteOpen]);
+  }, [goBack, goForward]);
 
   const handleSelect = (entry: EntryInfo, multi = false) => {
-    setInspectorEntry(entry);
+    if (!multi) {
+      setInspectorEntry(entry);
+      setSelectedPaths(new Set([entry.path]));
+      return;
+    }
     setSelectedPaths((prev) => {
-      const next = new Set(multi ? prev : []);
-      if (multi && next.has(entry.path)) {
-        next.delete(entry.path);
-      } else {
-        next.add(entry.path);
-      }
+      const next = new Set(prev);
+      if (next.has(entry.path)) next.delete(entry.path);
+      else next.add(entry.path);
       return next;
     });
   };
@@ -431,10 +480,22 @@ export default function App() {
     }
   };
 
+  const handleOpenRecent = async (item: RecentItem) => {
+    if (item.isDir) {
+      navigate({ type: 'browse', path: item.path });
+      return;
+    }
+    try {
+      const entry = await api.stat(item.path);
+      setPreviewEntry(entry);
+    } catch {
+      navigate({ type: 'browse', path: item.path.replace(/[\\/][^\\/]+$/, '') });
+    }
+  };
+
   const handleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    } else {
+    if (sortField === field) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
       setSortField(field);
       setSortDir('asc');
     }
@@ -494,31 +555,56 @@ export default function App() {
     }
   };
 
+  const handleSaveSettings = async (next: AppSettings) => {
+    try {
+      const saved = await api.saveSettings(next);
+      setState((s) => ({ ...s, settings: { ...emptySettings(), ...saved } }));
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Could not save settings');
+    }
+  };
+
   const activeRoute = activeTab.route;
   const pageTitle = routeTitle(activeRoute);
   const currentRoot = activeRoute.type === 'browse' ? currentPath : null;
   const effectiveViewMode: ViewMode =
     activeRoute.type === 'media' && viewMode === 'grid' ? 'media' : viewMode;
 
+  const displayedEntries = useMemo(() => {
+    if (activeRoute.type !== 'recents' || recentsFilter === 'all') return entries;
+    return entries.filter((e) => (recentsFilter === 'folders' ? e.isDir : !e.isDir));
+  }, [entries, activeRoute.type, recentsFilter]);
+
   const activeDrive = useMemo(() => {
     if (!currentPath) return null;
-    const norm = currentPath.replace(/\//g, '\\').toLowerCase();
+    const norm = normDriveKey(currentPath);
     return (
       drives
         .filter((d) => {
-          const m = d.mountPoint.replace(/\//g, '\\').toLowerCase();
-          return norm === m || norm.startsWith(m.endsWith('\\') ? m : `${m}\\`);
+          const m = normDriveKey(d.mountPoint);
+          const sep = m.includes('\\') ? '\\' : '/';
+          return norm === m || norm.startsWith(m.endsWith(sep) ? m : `${m}${sep}`);
         })
         .sort((a, b) => b.mountPoint.length - a.mountPoint.length)[0] ?? null
     );
   }, [drives, currentPath]);
+
+  const driveAliasForMount = useCallback(
+    (mountPath: string, fallback: string) => {
+      const key = normDriveKey(mountPath);
+      const found = drives.find((d) => normDriveKey(d.mountPoint) === key);
+      return found ? getDriveAlias(found, settings) : fallback;
+    },
+    [drives, settings],
+  );
+
   const thumbsEnabled = activeDrive ? activeDrive.thumbnailsEnabled : true;
   const showInspectorEntry = activeRoute.type === 'home' ? null : inspectorEntry;
 
   return (
-    /* Floating-only Apple frosted glass workspace with uniform p-2.5 / gap-3 framing */
+    /* h-[100dvh] keeps iPhone Safari's dynamic address bar from overlapping the floating dock */
     <div
-      className="glass-canvas text-ink relative flex h-screen w-full overflow-hidden p-0 md:p-3 md:gap-3"
+      className="glass-canvas text-ink relative flex h-[100dvh] w-full overflow-hidden p-0 md:p-3 md:gap-3"
       onDragOver={(e) => {
         e.preventDefault();
         if (e.dataTransfer.types.includes('Files')) setDraggingFiles(true);
@@ -540,25 +626,24 @@ export default function App() {
         }}
       />
 
-      {/* Floating Sidebar */}
       <Sidebar
         system={system}
         drives={drives}
         pins={state.pins}
         folderColors={state.folderColors}
+        settings={settings}
         activeRoute={activeRoute}
         theme={theme}
         mobileOpen={sidebarMobileOpen}
         onCloseMobile={() => setSidebarMobileOpen(false)}
         onNavigate={navigate}
-        onChangeTheme={setTheme}
+        onOpenSettings={() => setSettingsOpen(true)}
         onRemovePin={async (path) => {
           const pins = await api.removePin(path);
           setState((s) => ({ ...s, pins }));
         }}
       />
 
-      {/* Floating Main Glass Panel */}
       <div className="main-glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:rounded-[24px]">
         <AddressBar
           route={activeRoute}
@@ -569,6 +654,7 @@ export default function App() {
           canUp={activeRoute.type !== 'home'}
           loading={loading}
           pageTitle={pageTitle}
+          driveAliasForMount={driveAliasForMount}
           onBack={goBack}
           onForward={goForward}
           onUp={goUp}
@@ -609,52 +695,130 @@ export default function App() {
           </div>
         )}
 
-        {/* Minimal Secondary Toolbar */}
+        {/* Secondary Toolbar — tailored per route & clean on iPhone */}
         {activeRoute.type !== 'home' && (
-          <div className="glass-divider-b flex h-12 shrink-0 items-center justify-between gap-2 px-3 sm:px-4">
-            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
+          <div className="glass-divider-b relative flex h-12 shrink-0 items-center justify-between gap-2 px-3 sm:px-4">
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
               {activeRoute.type === 'browse' && (
                 <>
+                  {/* Desktop Upload (iPhone already has Upload in the bottom dock!) */}
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    className="bg-accent hover:bg-accent-deep flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-white transition-all active:scale-95"
+                    className="hidden md:flex bg-accent hover:bg-accent-deep h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-white transition-all active:scale-95"
                   >
                     <UploadSimple size={14} weight="bold" />
                     <span>Upload</span>
                   </button>
                   <button
                     onClick={() => setMkdirOpen(true)}
-                    className="flex h-8 shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.09] light:border-black/[0.08] bg-white/[0.05] light:bg-black/[0.03] px-2.5 sm:px-3 text-xs font-medium text-ink transition-colors hover:bg-white/[0.09] active:scale-95"
+                    className="flex h-9 md:h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.09] light:border-black/[0.08] bg-white/[0.05] light:bg-black/[0.03] px-3 text-xs font-medium text-ink transition-colors hover:bg-white/[0.09] active:scale-95"
                     title="New folder"
                   >
                     <FolderPlus size={14} weight="bold" />
-                    <span className="hidden sm:inline">New folder</span>
+                    <span>New</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMultiSelectMode((v) => {
+                        if (v) setSelectedPaths(new Set());
+                        return !v;
+                      });
+                    }}
+                    className={clsx(
+                      'md:hidden flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors',
+                      multiSelectMode
+                        ? 'bg-accent/20 text-accent border-accent/40'
+                        : 'border-white/[0.09] light:border-black/[0.08] bg-white/[0.05] light:bg-black/[0.03] text-ink-dull',
+                    )}
+                  >
+                    <CheckSquare size={14} weight={multiSelectMode ? 'fill' : 'bold'} />
+                    <span>{multiSelectMode ? 'Done' : 'Select'}</span>
                   </button>
                 </>
               )}
 
+              {activeRoute.type === 'media' && (
+                <div className="flex items-center gap-1">
+                  {([
+                    ['media', 'All'],
+                    ['image', 'Photos'],
+                    ['video', 'Videos'],
+                    ['audio', 'Audio'],
+                  ] as const).map(([val, label]) => (
+                    <button
+                      key={val}
+                      onClick={() => setMediaFilter(val)}
+                      className={clsx(
+                        'h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors',
+                        mediaFilter === val
+                          ? 'bg-accent text-white'
+                          : 'bg-white/[0.05] light:bg-black/[0.04] text-ink-dull hover:text-ink',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {activeRoute.type === 'recents' && (
+                <div className="flex items-center gap-1">
+                  {([
+                    ['all', 'All'],
+                    ['files', 'Files'],
+                    ['folders', 'Folders'],
+                  ] as const).map(([val, label]) => (
+                    <button
+                      key={val}
+                      onClick={() => setRecentsFilter(val)}
+                      className={clsx(
+                        'h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors',
+                        recentsFilter === val
+                          ? 'bg-accent text-white'
+                          : 'bg-white/[0.05] light:bg-black/[0.04] text-ink-dull hover:text-ink',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  {state.recents.length > 0 && (
+                    <button
+                      onClick={async () => {
+                        const recents = await api.clearRecents();
+                        setState((s) => ({ ...s, recents }));
+                        setEntries([]);
+                        showToast('History cleared');
+                      }}
+                      className="text-ink-faint hover:text-rose-400 h-8 shrink-0 rounded-full px-2.5 text-xs font-medium"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              )}
+
               {selectedPaths.size > 0 && (
-                <div className="ml-1 flex items-center gap-1 border-l border-white/[0.1] light:border-black/[0.1] pl-2">
+                <div className="hidden md:flex ml-1 items-center gap-1 border-l border-white/[0.1] light:border-black/[0.1] pl-2">
                   <span className="text-accent shrink-0 px-1 text-xs font-semibold tabular-nums">
                     {selectedPaths.size}
                   </span>
                   <button
                     onClick={() => setTransfer({ mode: 'move', sources: Array.from(selectedPaths) })}
-                    className="text-ink-dull hover:bg-white/[0.08] hover:text-ink flex size-8 items-center justify-center rounded-xl"
+                    className="text-ink-dull hover:bg-white/[0.08] hover:text-ink flex size-8 items-center justify-center rounded-full"
                     title="Move"
                   >
                     <Swap size={15} weight="bold" />
                   </button>
                   <button
                     onClick={() => setTransfer({ mode: 'copy', sources: Array.from(selectedPaths) })}
-                    className="text-ink-dull hover:bg-white/[0.08] hover:text-ink flex size-8 items-center justify-center rounded-xl"
+                    className="text-ink-dull hover:bg-white/[0.08] hover:text-ink flex size-8 items-center justify-center rounded-full"
                     title="Copy"
                   >
                     <Copy size={15} weight="bold" />
                   </button>
                   <button
                     onClick={() => setDeleteTargets(Array.from(selectedPaths))}
-                    className="flex size-8 items-center justify-center rounded-xl text-rose-400 hover:bg-rose-500/15"
+                    className="flex size-8 items-center justify-center rounded-full text-rose-400 hover:bg-rose-500/15"
                     title="Delete"
                   >
                     <Trash size={15} weight="bold" />
@@ -663,11 +827,48 @@ export default function App() {
               )}
             </div>
 
-            <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              {/* Sort menu (works in Grid, List, Media on BOTH iPhone and desktop!) */}
+              <div className="relative">
+                <button
+                  onClick={() => setSortMenuOpen((v) => !v)}
+                  className="text-ink-dull hover:bg-white/[0.07] light:hover:bg-black/[0.04] hover:text-ink flex size-9 md:size-8 items-center justify-center rounded-full transition-colors"
+                  title="Sort"
+                  aria-label="Sort items"
+                >
+                  <SortAscending size={16} weight="bold" />
+                </button>
+                {sortMenuOpen && (
+                  <div className="glass-panel absolute right-0 top-10 z-30 w-40 rounded-2xl p-1.5 space-y-0.5">
+                    {([
+                      ['name', 'Name'],
+                      ['modified', 'Modified'],
+                      ['size', 'Size'],
+                      ['kind', 'Type'],
+                    ] as const).map(([field, label]) => (
+                      <button
+                        key={field}
+                        onClick={() => {
+                          handleSort(field);
+                          setSortMenuOpen(false);
+                        }}
+                        className={clsx(
+                          'flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium',
+                          sortField === field ? 'bg-accent/18 text-accent' : 'text-ink hover:bg-white/[0.07]',
+                        )}
+                      >
+                        <span>{label}</span>
+                        {sortField === field && <span>{sortDir === 'asc' ? '↑' : '↓'}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <button
                 onClick={() => setShowHidden((v) => !v)}
                 className={clsx(
-                  'flex size-8 items-center justify-center rounded-xl transition-colors',
+                  'hidden sm:flex size-8 items-center justify-center rounded-full transition-colors',
                   showHidden
                     ? 'bg-accent/18 text-accent'
                     : 'text-ink-dull hover:bg-white/[0.07] light:hover:bg-black/[0.04] hover:text-ink',
@@ -677,22 +878,24 @@ export default function App() {
                 {showHidden ? <Eye size={15} weight="bold" /> : <EyeSlash size={15} weight="bold" />}
               </button>
 
-              <div className="flex h-8 items-center rounded-xl border border-white/[0.08] light:border-black/[0.08] bg-white/[0.04] light:bg-black/[0.03] p-0.5">
+              <div className="flex h-9 md:h-8 items-center rounded-full border border-white/[0.08] light:border-black/[0.08] bg-white/[0.04] light:bg-black/[0.03] p-0.5">
                 {([
-                  ['grid', SquaresFour, 'Grid'],
-                  ['list', List, 'List'],
-                  ['columns', Columns, 'Columns'],
-                ] as const).map(([mode, Icon, label]) => (
+                  ['grid', SquaresFour, 'Grid', 'flex'],
+                  ['list', List, 'List', 'flex'],
+                  ['columns', Columns, 'Columns', 'hidden md:flex'],
+                ] as const).map(([mode, Icon, label, vis]) => (
                   <button
                     key={mode}
                     onClick={() => setViewMode(mode)}
                     className={clsx(
-                      'flex h-7 w-7 items-center justify-center rounded-[9px] transition-all',
+                      vis,
+                      'size-8 md:size-7 items-center justify-center rounded-full transition-all',
                       effectiveViewMode === mode
-                        ? 'bg-white/[0.12] light:bg-white text-ink shadow-sm'
+                        ? 'bg-white/[0.14] light:bg-white text-ink shadow-sm'
                         : 'text-ink-faint hover:text-ink',
                     )}
                     title={`${label} view`}
+                    aria-label={`${label} view`}
                   >
                     <Icon size={14} weight="bold" />
                   </button>
@@ -720,12 +923,14 @@ export default function App() {
               drives={drives}
               recents={state.recents}
               folderColors={state.folderColors}
+              settings={settings}
               onNavigate={navigate}
+              onOpenRecent={handleOpenRecent}
               onOpenCommandPalette={() => setPaletteOpen(true)}
             />
           ) : (
             <ExplorerView
-              entries={entries}
+              entries={displayedEntries}
               viewMode={effectiveViewMode}
               sortField={sortField}
               sortDir={sortDir}
@@ -733,6 +938,9 @@ export default function App() {
               loading={loading}
               thumbnailsEnabled={thumbsEnabled}
               folderColors={state.folderColors}
+              gridDensity={settings.gridDensity ?? 'comfortable'}
+              showExtensions={settings.showExtensions ?? true}
+              multiSelectMode={multiSelectMode}
               onSort={handleSort}
               onSelect={handleSelect}
               onOpen={handleOpen}
@@ -771,16 +979,100 @@ export default function App() {
           setInspectorEntry(null);
         }}
         onOpen={handleOpen}
+        onPlayMiniAudio={(entry) => {
+          setMiniAudio(entry);
+          setMiniPaused(false);
+        }}
         onTogglePin={handleTogglePin}
         onSetFolderColor={handleSetFolderColor}
         onRename={(entry) => setRenameTarget(entry)}
         onMove={(entry) => setTransfer({ mode: 'move', sources: [entry.path] })}
         onCopy={(entry) => setTransfer({ mode: 'copy', sources: [entry.path] })}
         onDelete={(entry) => setDeleteTargets([entry.path])}
+        onRefresh={loadActiveView}
         onToast={showToast}
       />
 
-      {/* Floating Apple-style Mobile Glass Dock */}
+      {/* Floating iPhone bulk selection bar above dock (prevents top toolbar clipping) */}
+      {selectedPaths.size > 0 && activeRoute.type !== 'home' && (
+        <div
+          className="glass-dock fixed bottom-[76px] inset-x-3 z-40 flex items-center justify-between gap-2 rounded-full px-3 py-1.5 md:hidden"
+          style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          <span className="text-ink pl-1.5 text-xs font-semibold tabular-nums">
+            {selectedPaths.size} selected
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setTransfer({ mode: 'move', sources: Array.from(selectedPaths) })}
+              className="text-ink hover:bg-white/[0.1] flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium"
+            >
+              <Swap size={14} weight="bold" /> Move
+            </button>
+            <button
+              onClick={() => setTransfer({ mode: 'copy', sources: Array.from(selectedPaths) })}
+              className="text-ink hover:bg-white/[0.1] flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium"
+            >
+              <Copy size={14} weight="bold" /> Copy
+            </button>
+            <button
+              onClick={() => setDeleteTargets(Array.from(selectedPaths))}
+              className="flex h-9 items-center gap-1.5 rounded-full bg-rose-500/15 px-3 text-xs font-medium text-rose-400"
+            >
+              <Trash size={14} weight="bold" /> Delete
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Persistent Mini Background Audio Player */}
+      {miniAudio && (
+        <div
+          className={clsx(
+            'glass-dock fixed md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:w-[320px] z-40 flex items-center gap-3 rounded-full px-3 py-2',
+            selectedPaths.size > 0 && activeRoute.type !== 'home' ? 'bottom-[136px]' : 'bottom-[76px]',
+          )}
+          style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          <audio
+            ref={miniAudioRef}
+            src={api.previewUrl(miniAudio.path)}
+            autoPlay
+            onPlay={() => setMiniPaused(false)}
+            onPause={() => setMiniPaused(true)}
+            onEnded={() => setMiniPaused(true)}
+          />
+          <FileIcon kind="audio" size={28} />
+          <button
+            onClick={() => setPreviewEntry(miniAudio)}
+            className="min-w-0 flex-1 text-left"
+          >
+            <div className="text-ink truncate text-xs font-semibold">{miniAudio.name}</div>
+            <div className="text-ink-faint text-[10.5px]">{miniPaused ? 'Paused' : 'Playing…'}</div>
+          </button>
+          <button
+            onClick={() => {
+              const a = miniAudioRef.current;
+              if (!a) return;
+              if (a.paused) a.play().catch(() => {});
+              else a.pause();
+            }}
+            className="bg-accent text-white flex size-8 shrink-0 items-center justify-center rounded-full"
+            aria-label={miniPaused ? 'Play' : 'Pause'}
+          >
+            {miniPaused ? <Play size={13} weight="fill" /> : <Pause size={13} weight="fill" />}
+          </button>
+          <button
+            onClick={() => setMiniAudio(null)}
+            className="text-ink-dull hover:text-ink flex size-7 shrink-0 items-center justify-center rounded-full"
+            aria-label="Close mini player"
+          >
+            <X size={14} weight="bold" />
+          </button>
+        </div>
+      )}
+
+      {/* Floating Apple-style iPhone Glass Dock */}
       <nav
         className="glass-dock fixed bottom-3 inset-x-3 z-40 grid grid-cols-4 rounded-[22px] p-1 md:hidden"
         style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
@@ -857,84 +1149,110 @@ export default function App() {
       <CommandPalette
         open={paletteOpen}
         drives={drives}
+        settings={settings}
         currentRoot={currentRoot}
         onClose={() => setPaletteOpen(false)}
         onNavigate={navigate}
         onOpenEntry={handleOpen}
       />
 
+      <SettingsModal
+        open={settingsOpen}
+        system={system}
+        drives={drives}
+        settings={settings}
+        theme={theme}
+        onClose={() => setSettingsOpen(false)}
+        onChangeTheme={setTheme}
+        onSaveSettings={handleSaveSettings}
+        onClearRecents={async () => {
+          const recents = await api.clearRecents();
+          setState((s) => ({ ...s, recents }));
+        }}
+        onToast={showToast}
+      />
+
       <PreviewModal
         entry={previewEntry}
-        siblings={entries}
+        siblings={displayedEntries}
         thumbnailsEnabled={thumbsEnabled}
+        settings={settings}
         onClose={() => setPreviewEntry(null)}
         onChangeEntry={(e) => {
           setPreviewEntry(e);
           setInspectorEntry(e);
         }}
+        onPlayMiniAudio={(entry) => {
+          setMiniAudio(entry);
+          setMiniPaused(false);
+          setPreviewEntry(null);
+        }}
+        onRefresh={loadActiveView}
+        onToast={showToast}
       />
 
-      <ActionModalsPlaceholder
-        mkdirOpen={mkdirOpen}
-        onCloseMkdir={() => setMkdirOpen(false)}
-        onCreateFolder={async (name) => {
-          try {
-            await api.mkdir(currentPath, name);
-            showToast(`Created "${name}"`);
-            await loadActiveView();
-          } catch (e) {
-            showToast(e instanceof Error ? e.message : 'Create folder failed');
-          }
+      <TextPromptModal
+        open={mkdirOpen}
+        title="New Folder"
+        label="Folder name"
+        initialValue=""
+        submitLabel="Create"
+        onClose={() => setMkdirOpen(false)}
+        onSubmit={async (name) => {
+          if (!currentPath) return;
+          await api.mkdir(currentPath, name);
+          showToast(`Created "${name}"`);
+          await loadActiveView();
         }}
-        renameTarget={renameTarget}
-        onCloseRename={() => setRenameTarget(null)}
-        onRename={async (target, newName) => {
-          try {
-            const updated = await api.rename(target.path, newName);
-            setInspectorEntry(updated);
-            showToast(`Renamed to "${newName}"`);
-            await loadActiveView();
-          } catch (e) {
-            showToast(e instanceof Error ? e.message : 'Rename failed');
-          }
+      />
+
+      <TextPromptModal
+        open={!!renameTarget}
+        title="Rename"
+        label="New name"
+        initialValue={renameTarget?.name ?? ''}
+        submitLabel="Rename"
+        onClose={() => setRenameTarget(null)}
+        onSubmit={async (name) => {
+          if (!renameTarget) return;
+          await api.rename(renameTarget.path, name);
+          showToast(`Renamed to "${name}"`);
+          await loadActiveView();
         }}
-        deleteTargets={deleteTargets}
-        onCloseDelete={() => setDeleteTargets([])}
-        onDelete={async () => {
-          try {
-            await api.deletePaths(deleteTargets);
-            setSelectedPaths(new Set());
-            if (inspectorEntry && deleteTargets.includes(inspectorEntry.path)) {
-              setInspectorEntry(null);
-            }
-            showToast(`Deleted ${deleteTargets.length} item(s)`);
-            await loadActiveView();
-            await loadMeta();
-          } catch (e) {
-            showToast(e instanceof Error ? e.message : 'Delete failed');
-          }
+      />
+
+      <ConfirmDeleteModal
+        paths={deleteTargets}
+        onClose={() => setDeleteTargets([])}
+        onConfirm={async () => {
+          await api.deletePaths(deleteTargets);
+          setSelectedPaths(new Set());
+          setInspectorEntry(null);
+          showToast(`Deleted ${deleteTargets.length} ${deleteTargets.length === 1 ? 'item' : 'items'}`);
+          await loadActiveView();
         }}
-        transfer={transfer}
+      />
+
+      <TransferModal
+        mode={transfer.mode}
         drives={drives}
-        onCloseTransfer={() => setTransfer({ mode: null, sources: [] })}
-        onTransfer={async (destination) => {
-          try {
-            if (transfer.mode === 'move') {
-              await api.move(transfer.sources, destination);
-              showToast(`Moved ${transfer.sources.length} item(s)`);
-            } else {
-              await api.copy(transfer.sources, destination);
-              showToast(`Copied ${transfer.sources.length} item(s)`);
-            }
-            setSelectedPaths(new Set());
-            await loadActiveView();
-          } catch (e) {
-            showToast(e instanceof Error ? e.message : 'Transfer failed');
-          }
+        sources={transfer.sources}
+        onClose={() => setTransfer({ mode: null, sources: [] })}
+        onConfirm={async (destination) => {
+          if (!transfer.mode) return;
+          if (transfer.mode === 'move') await api.move(transfer.sources, destination);
+          else await api.copy(transfer.sources, destination);
+          setSelectedPaths(new Set());
+          showToast(`${transfer.mode === 'move' ? 'Moved' : 'Copied'} successfully`);
+          await loadActiveView();
         }}
-        authNeeded={authNeeded}
-        onUnlock={(token) => {
+      />
+
+      <AuthModal
+        open={authNeeded}
+        onSubmit={(token) => {
           setAuthToken(token);
+          setAuthNeeded(false);
           loadMeta();
           loadActiveView();
         }}

@@ -264,6 +264,12 @@ pub fn search_files(
                         continue;
                     }
                 }
+                "ebook" => {
+                    let ext_l = info.extension.to_lowercase();
+                    if !matches!(ext_l.as_str(), "epub" | "cbz" | "pdf" | "mobi" | "azw3" | "cbr") {
+                        continue;
+                    }
+                }
                 other => {
                     if info.kind != other {
                         continue;
@@ -273,7 +279,23 @@ pub fn search_files(
         }
 
         results.push(info);
-        if results.len() >= limit {
+        // For media/ebook/large browsing, keep scanning until budget so we return the truly newest/largest
+        // instead of stopping at the first N items in an early folder.
+        let keep_scanning = matches!(
+            kind_filter,
+            Some("media") | Some("image") | Some("video") | Some("audio") | Some("large") | Some("ebook")
+        ) && q.is_empty();
+        if keep_scanning {
+            if results.len() >= limit * 4 {
+                if matches!(kind_filter, Some("large")) {
+                    results.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+                } else {
+                    results.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+                }
+                results.truncate(limit);
+                truncated = true;
+            }
+        } else if results.len() >= limit {
             truncated = true;
             break;
         }
@@ -281,8 +303,13 @@ pub fn search_files(
 
     if matches!(kind_filter, Some("large")) {
         results.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
-    } else if matches!(kind_filter, Some("media")) {
+        results.truncate(limit);
+    } else if matches!(
+        kind_filter,
+        Some("media") | Some("image") | Some("video") | Some("audio") | Some("ebook")
+    ) {
         results.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+        results.truncate(limit);
     }
 
     (results, scanned, truncated)
@@ -703,6 +730,7 @@ pub fn get_or_create_thumbnail(
             generate_ffmpeg_thumbnail(src, cache_dir, stem, bucket, false, meta.len())
         }
         "video" => generate_ffmpeg_thumbnail(src, cache_dir, stem, bucket, true, meta.len()),
+        "audio" => generate_ffmpeg_thumbnail(src, cache_dir, stem, bucket, false, meta.len()),
         _ if ext == "cbz" => generate_zip_cover_thumbnail(src, cache_dir, stem, bucket, false),
         _ if ext == "epub" => generate_zip_cover_thumbnail(src, cache_dir, stem, bucket, true),
         _ => Err(io::Error::new(
@@ -710,4 +738,125 @@ pub fn get_or_create_thumbnail(
             "No thumbnail generator for this file type",
         )),
     }
+}
+
+pub fn list_archive_entries(src: &Path) -> io::Result<crate::models::ArchiveListResponse> {
+    let f = fs::File::open(src)?;
+    let mut archive = zip::ZipArchive::new(f)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let total_count = archive.len();
+    let max_list = 500usize;
+    let mut total_uncompressed_bytes = 0u64;
+    let mut entries = Vec::with_capacity(total_count.min(max_list));
+
+    for i in 0..total_count {
+        let Ok(file) = archive.by_index(i) else {
+            continue;
+        };
+        let name = file.name().to_string();
+        if name.starts_with("__MACOSX/") {
+            continue;
+        }
+        let size_bytes = file.size();
+        let is_dir = file.is_dir();
+        if !is_dir {
+            total_uncompressed_bytes = total_uncompressed_bytes.saturating_add(size_bytes);
+        }
+        let lower = name.to_lowercase();
+        let is_image = !is_dir
+            && (lower.ends_with(".jpg")
+                || lower.ends_with(".jpeg")
+                || lower.ends_with(".png")
+                || lower.ends_with(".webp")
+                || lower.ends_with(".gif"));
+        if entries.len() < max_list {
+            entries.push(crate::models::ArchiveEntry {
+                index: i,
+                name,
+                size_bytes,
+                is_dir,
+                is_image,
+            });
+        }
+    }
+
+    Ok(crate::models::ArchiveListResponse {
+        path: display_path(src),
+        total_count,
+        total_uncompressed_bytes,
+        truncated: total_count > max_list,
+        entries,
+    })
+}
+
+pub fn read_archive_entry_bytes(src: &Path, index: usize) -> io::Result<(Vec<u8>, &'static str)> {
+    let f = fs::File::open(src)?;
+    let mut archive = zip::ZipArchive::new(f)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let mut entry = archive
+        .by_index(index)
+        .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
+    if entry.is_dir() || entry.size() > 30 * 1024 * 1024 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Entry not readable"));
+    }
+    let lower = entry.name().to_lowercase();
+    let mime = if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else {
+        "application/octet-stream"
+    };
+    let mut buf = Vec::with_capacity(entry.size().min(8 * 1024 * 1024) as usize);
+    entry.read_to_end(&mut buf)?;
+    Ok((buf, mime))
+}
+
+/// Extracts a `.zip`/`.cbz` safely into a sibling folder with zip-slip protection.
+pub fn extract_zip_safe(src: &Path) -> io::Result<(PathBuf, usize)> {
+    let parent = src
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "No parent directory"))?;
+    let stem = src
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "extracted".into());
+    let dest_root = unique_destination(parent, &stem);
+    fs::create_dir_all(&dest_root)?;
+
+    let f = fs::File::open(src)?;
+    let mut archive = zip::ZipArchive::new(f)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let mut extracted = 0usize;
+
+    for i in 0..archive.len().min(5000) {
+        let Ok(mut file) = archive.by_index(i) else {
+            continue;
+        };
+        let Some(rel_path) = file.enclosed_name() else {
+            // Skip any zip-slip traversal path
+            continue;
+        };
+        if rel_path.to_string_lossy().starts_with("__MACOSX") {
+            continue;
+        }
+        let out_path = dest_root.join(rel_path);
+        if file.is_dir() {
+            let _ = fs::create_dir_all(&out_path);
+        } else {
+            if let Some(p) = out_path.parent() {
+                fs::create_dir_all(p)?;
+            }
+            let mut out_file = fs::File::create(&out_path)?;
+            io::copy(&mut file, &mut out_file)?;
+            extracted += 1;
+        }
+    }
+
+    Ok((dest_root, extracted))
 }

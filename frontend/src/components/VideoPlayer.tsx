@@ -17,6 +17,8 @@ import type { EntryInfo, MediaProbe } from '../lib/types';
 interface VideoPlayerProps {
   entry: EntryInfo;
   thumbnailsEnabled?: boolean;
+  autoplay?: boolean;
+  autoSubLang?: string | null;
 }
 
 type QualityOpt = 'source' | '1080p' | '720p' | '480p';
@@ -58,7 +60,6 @@ function fmtVttTs(sec: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
 }
 
-/** Converts an uploaded local .srt or .vtt file into WebVTT with optional shift (offset - streamStart). */
 function convertLocalSubtitleToVtt(raw: string, shiftSec: number): string {
   const norm = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const blocks = norm.split(/\n{2,}/);
@@ -89,13 +90,19 @@ function convertLocalSubtitleToVtt(raw: string, shiftSec: number): string {
   return out.join('\n');
 }
 
-export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProps) {
+export function VideoPlayer({
+  entry,
+  thumbnailsEnabled = true,
+  autoplay = false,
+  autoSubLang = 'off',
+}: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const subInputRef = useRef<HTMLInputElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
-  // Keep videos paused on initial open; only auto-resume when seeking/switching mid-playback
-  const shouldResumeRef = useRef(false);
+  const shouldResumeRef = useRef(autoplay);
   const lastSubIdRef = useRef<string | null>(null);
+  const lastTapRef = useRef<{ time: number; side: 'left' | 'mid' | 'right' }>({ time: 0, side: 'mid' });
+  const seekFlashTimerRef = useRef<number | null>(null);
   const resumeKey = `spacedock_resume_${entry.path}`;
 
   const [probe, setProbe] = useState<MediaProbe | null>(null);
@@ -117,8 +124,8 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
   const [resumePrompt, setResumePrompt] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState<'none' | 'quality' | 'audio' | 'subs'>('none');
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [seekFlash, setSeekFlash] = useState<'-10s' | '+10s' | null>(null);
 
-  // Save preferred subtitle size
   useEffect(() => {
     try {
       localStorage.setItem('spacedock_sub_size', subSize);
@@ -127,7 +134,6 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
     }
   }, [subSize]);
 
-  // Close menus on outside click
   useEffect(() => {
     if (menuOpen === 'none') return;
     const onDocClick = (e: MouseEvent) => {
@@ -139,10 +145,9 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [menuOpen]);
 
-  // Probe codecs, duration, audio tracks & subtitles when switching video
   useEffect(() => {
     let active = true;
-    shouldResumeRef.current = false;
+    shouldResumeRef.current = Boolean(autoplay);
     lastSubIdRef.current = null;
     setProbing(true);
     setProbe(null);
@@ -168,6 +173,28 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
       .then((p) => {
         if (!active) return;
         setProbe(p);
+        // Apply auto subtitle language preference from Settings
+        const pref = (autoSubLang ?? 'off').toLowerCase();
+        if (pref !== 'off' && p.subtitles.length > 0) {
+          let chosen = null;
+          if (pref === 'first') {
+            chosen = p.subtitles.find((s) => s.kind === 'external') ?? p.subtitles[0];
+          } else {
+            const matchLang = (s: { language: string; label: string }) => {
+              const l = s.language.toLowerCase();
+              const lb = s.label.toLowerCase();
+              return l.startsWith(pref) || (pref === 'eng' && (l === 'en' || lb.includes('english')));
+            };
+            chosen =
+              p.subtitles.find((s) => s.kind === 'external' && matchLang(s)) ??
+              p.subtitles.find(matchLang) ??
+              null;
+          }
+          if (chosen) {
+            lastSubIdRef.current = chosen.id;
+            setActiveSubId(chosen.id);
+          }
+        }
       })
       .catch(() => {
         if (!active) return;
@@ -180,7 +207,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
     return () => {
       active = false;
     };
-  }, [entry.path, resumeKey]);
+  }, [entry.path, resumeKey, autoplay, autoSubLang]);
 
   const useDirect = useMemo(() => {
     if (!probe) return true;
@@ -199,7 +226,6 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
 
   const activeServerSub = probe?.subtitles.find((s) => s.id === activeSubId) ?? null;
 
-  // Build shifted Blob URL for locally loaded .srt / .vtt files and revoke on change/unmount
   const localBlobUrl = useMemo(() => {
     if (!localSub || activeSubId !== 'local') return null;
     const shift = subOffset - (useDirect ? 0 : streamStart);
@@ -240,7 +266,6 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
     activeSubId === 'local' ? localSub?.label ?? 'Local' : activeServerSub?.label ?? 'Subtitles';
   const activeSubLang = activeSubId === 'local' ? 'en' : activeServerSub?.language ?? 'und';
 
-  // Ensure browser actually displays the chosen subtitle track immediately
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -254,7 +279,6 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
     return () => clearTimeout(timer);
   }, [subSrc, videoSrc]);
 
-  // Apply playback speed
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = speed;
@@ -283,7 +307,17 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
     }
   };
 
-  const skipBy = (delta: number) => seekTo(absoluteTime + delta);
+  const flashSeek = (label: '-10s' | '+10s') => {
+    setSeekFlash(label);
+    if (seekFlashTimerRef.current) window.clearTimeout(seekFlashTimerRef.current);
+    seekFlashTimerRef.current = window.setTimeout(() => setSeekFlash(null), 520);
+  };
+
+  const skipBy = (delta: number) => {
+    seekTo(absoluteTime + delta);
+    if (delta < 0) flashSeek('-10s');
+    else if (delta > 0) flashSeek('+10s');
+  };
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -292,6 +326,26 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
       v.play().catch(() => {});
     } else {
       v.pause();
+    }
+  };
+
+  const handleVideoTap = (e: React.TouchEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.changedTouches[0]?.clientX ?? rect.left + rect.width / 2;
+    const ratio = (x - rect.left) / Math.max(1, rect.width);
+    const side: 'left' | 'mid' | 'right' = ratio < 0.3 ? 'left' : ratio > 0.7 ? 'right' : 'mid';
+    const now = Date.now();
+    const last = lastTapRef.current;
+
+    if (now - last.time < 280 && last.side === side && (side === 'left' || side === 'right')) {
+      skipBy(side === 'left' ? -10 : 10);
+      lastTapRef.current = { time: 0, side: 'mid' };
+      return;
+    }
+    lastTapRef.current = { time: now, side };
+    // Only single-tap toggle play/pause when custom controls are active (native controls handle direct play)
+    if (!useDirect && side === 'mid') {
+      togglePlay();
     }
   };
 
@@ -329,7 +383,6 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
     }
   };
 
-  // Persist watch progress every few seconds
   useEffect(() => {
     if (absoluteTime < 10) return;
     try {
@@ -343,7 +396,6 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
     }
   }, [Math.floor(absoluteTime / 5), totalDuration, resumeKey]);
 
-  // Keyboard shortcuts (Space, J, L, C)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -386,7 +438,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
   const progressPct = totalDuration > 0 ? Math.min(100, (displayedTime / totalDuration) * 100) : 0;
 
   return (
-    <div className="relative flex h-full w-full max-w-6xl flex-col items-center justify-center gap-3">
+    <div className="relative flex h-full w-full max-w-6xl flex-col items-center justify-center gap-2.5 sm:gap-3">
       <input
         ref={subInputRef}
         type="file"
@@ -421,7 +473,10 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
       )}
 
       {/* Video surface */}
-      <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-[24px] border border-white/10 bg-black/95 shadow-[0_24px_70px_rgba(0,0,0,0.55)]">
+      <div
+        onTouchEnd={handleVideoTap}
+        className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-[22px] sm:rounded-[24px] border border-white/10 bg-black/95 shadow-[0_24px_70px_rgba(0,0,0,0.55)]"
+      >
         {probing ? (
           <div className="flex flex-col items-center gap-2 text-xs text-white/70">
             <div className="size-6 animate-spin rounded-full border-2 border-white/20 border-t-sky-400" />
@@ -462,6 +517,18 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
           </video>
         )}
 
+        {/* Double-tap ±10s indicator */}
+        {seekFlash && (
+          <div
+            className={clsx(
+              'pointer-events-none absolute top-1/2 -translate-y-1/2 rounded-full bg-black/65 px-4 py-2 text-sm font-semibold text-white backdrop-blur-md ring-1 ring-white/20',
+              seekFlash === '-10s' ? 'left-6' : 'right-6',
+            )}
+          >
+            {seekFlash}
+          </div>
+        )}
+
         {/* Floating stream mode & codec pill */}
         {!probing && probe && (
           <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-1.5 text-[10.5px]">
@@ -469,7 +536,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
               {streamBadge}
             </span>
             {probe.videoCodec && probe.videoCodec !== 'unknown' && (
-              <span className="rounded-full bg-black/55 px-2 py-0.5 font-mono uppercase text-white/75 backdrop-blur-md">
+              <span className="hidden sm:inline rounded-full bg-black/55 px-2 py-0.5 font-mono uppercase text-white/75 backdrop-blur-md">
                 {probe.videoCodec}
                 {probe.height > 0 ? ` ${probe.height}p` : ''}
                 {probe.audioCodec ? ` · ${probe.audioCodec}` : ''}
@@ -480,8 +547,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
       </div>
 
       {/* Floating frosted Streaming Controls Deck */}
-      <div ref={controlsRef} className="glass-dock relative w-full rounded-[22px] px-3.5 py-2.5">
-        {/* Custom seek bar for transcoded / remuxed streams */}
+      <div ref={controlsRef} className="glass-dock relative w-full rounded-[22px] px-3 sm:px-3.5 py-2.5">
         {!useDirect && totalDuration > 0 && (
           <div className="mb-2.5 flex items-center gap-2.5 text-[11px] font-mono text-ink-dull tabular-nums">
             <span>{fmtTime(displayedTime)}</span>
@@ -502,7 +568,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
                 setScrubValue(null);
                 seekTo(v);
               }}
-              className="accent-sky-400 h-1.5 flex-1 cursor-pointer rounded-full bg-white/15"
+              className="accent-sky-400 h-2 sm:h-1.5 flex-1 cursor-pointer rounded-full bg-white/15"
               style={{
                 background: `linear-gradient(to right, var(--color-accent) ${progressPct}%, rgba(255,255,255,0.14) ${progressPct}%)`,
               }}
@@ -516,28 +582,31 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => skipBy(-10)}
-              className="glass-card text-ink flex size-8 items-center justify-center rounded-full"
+              className="glass-card text-ink flex size-9 sm:size-8 items-center justify-center rounded-full"
               title="Back 10s (J)"
+              aria-label="Back 10 seconds"
             >
-              <ArrowCounterClockwise size={14} weight="bold" />
+              <ArrowCounterClockwise size={15} weight="bold" />
             </button>
             <button
               onClick={togglePlay}
-              className="bg-accent hover:bg-accent-deep flex size-8 items-center justify-center rounded-full text-white"
+              className="bg-accent hover:bg-accent-deep flex size-9 sm:size-8 items-center justify-center rounded-full text-white"
               title="Play / Pause (Space)"
+              aria-label={paused ? 'Play' : 'Pause'}
             >
-              {paused ? <Play size={14} weight="fill" /> : <Pause size={14} weight="fill" />}
+              {paused ? <Play size={15} weight="fill" /> : <Pause size={15} weight="fill" />}
             </button>
             <button
               onClick={() => skipBy(10)}
-              className="glass-card text-ink flex size-8 items-center justify-center rounded-full"
+              className="glass-card text-ink flex size-9 sm:size-8 items-center justify-center rounded-full"
               title="Forward 10s (L)"
+              aria-label="Forward 10 seconds"
             >
-              <ArrowClockwise size={14} weight="bold" />
+              <ArrowClockwise size={15} weight="bold" />
             </button>
             <button
               onClick={() => setSpeed((s) => (s >= 2 ? 1 : Number((s + 0.25).toFixed(2))))}
-              className="glass-card text-ink rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums"
+              className="glass-card text-ink h-9 sm:h-8 rounded-full px-2.5 text-[11px] font-semibold tabular-nums"
               title="Playback speed"
             >
               {speed}×
@@ -546,12 +615,11 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
 
           {/* Quality / Audio / Subtitles / VLC */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* Quality */}
             <div className="relative">
               <button
                 onClick={() => setMenuOpen((m) => (m === 'quality' ? 'none' : 'quality'))}
                 className={clsx(
-                  'flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors',
+                  'flex h-9 sm:h-8 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium transition-colors',
                   quality !== 'source'
                     ? 'bg-accent/20 text-accent border border-accent/40'
                     : 'glass-card text-ink-dull hover:text-ink',
@@ -561,7 +629,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
                 {quality === 'source' ? 'Source' : quality}
               </button>
               {menuOpen === 'quality' && (
-                <div className="glass-panel absolute bottom-10 right-0 z-30 w-36 space-y-0.5 rounded-2xl p-1.5">
+                <div className="glass-panel absolute bottom-11 right-0 z-30 w-40 space-y-0.5 rounded-2xl p-1.5">
                   {(['source', '1080p', '720p', '480p'] as QualityOpt[]).map((qOpt) => (
                     <button
                       key={qOpt}
@@ -576,7 +644,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
                         setMenuOpen('none');
                       }}
                       className={clsx(
-                        'flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium capitalize',
+                        'flex w-full items-center justify-between rounded-xl px-2.5 py-2 sm:py-1.5 text-xs font-medium capitalize',
                         quality === qOpt
                           ? 'bg-accent text-white'
                           : 'text-ink hover:bg-white/[0.08] light:hover:bg-black/[0.05]',
@@ -589,18 +657,17 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
               )}
             </div>
 
-            {/* Audio tracks */}
             {probe && probe.audioTracks.length > 1 && (
               <div className="relative">
                 <button
                   onClick={() => setMenuOpen((m) => (m === 'audio' ? 'none' : 'audio'))}
-                  className="glass-card text-ink-dull hover:text-ink flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium"
+                  className="glass-card text-ink-dull hover:text-ink flex h-9 sm:h-8 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium"
                 >
                   <SpeakerHigh size={13} weight="bold" />
                   Audio
                 </button>
                 {menuOpen === 'audio' && (
-                  <div className="glass-panel no-scrollbar absolute bottom-10 right-0 z-30 max-h-60 w-56 space-y-0.5 overflow-y-auto rounded-2xl p-1.5">
+                  <div className="glass-panel no-scrollbar absolute bottom-11 right-0 z-30 max-h-60 w-56 max-w-[calc(100vw-2rem)] space-y-0.5 overflow-y-auto rounded-2xl p-1.5">
                     {probe.audioTracks.map((t) => (
                       <button
                         key={t.index}
@@ -612,7 +679,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
                           setMenuOpen('none');
                         }}
                         className={clsx(
-                          'flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs',
+                          'flex w-full items-center justify-between rounded-xl px-2.5 py-2 sm:py-1.5 text-left text-xs',
                           audioIdx === t.index
                             ? 'bg-accent text-white'
                             : 'text-ink hover:bg-white/[0.08] light:hover:bg-black/[0.05]',
@@ -626,12 +693,11 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
               </div>
             )}
 
-            {/* Subtitles — always available (tracks, local .srt/.vtt load, sync offset, size) */}
             <div className="relative">
               <button
                 onClick={() => setMenuOpen((m) => (m === 'subs' ? 'none' : 'subs'))}
                 className={clsx(
-                  'flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors',
+                  'flex h-9 sm:h-8 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium transition-colors',
                   activeSubId !== 'off'
                     ? 'bg-accent/20 text-accent border border-accent/40'
                     : 'glass-card text-ink-dull hover:text-ink',
@@ -647,8 +713,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
                 )}
               </button>
               {menuOpen === 'subs' && (
-                <div className="glass-panel absolute bottom-10 right-0 z-30 w-64 rounded-2xl p-2 space-y-2">
-                  {/* Track list */}
+                <div className="glass-panel absolute bottom-11 right-0 z-30 w-64 max-w-[calc(100vw-2rem)] rounded-2xl p-2 space-y-2">
                   <div className="no-scrollbar max-h-48 space-y-0.5 overflow-y-auto">
                     <button
                       onClick={() => {
@@ -656,7 +721,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
                         setMenuOpen('none');
                       }}
                       className={clsx(
-                        'w-full rounded-xl px-2.5 py-1.5 text-left text-xs font-medium',
+                        'w-full rounded-xl px-2.5 py-2 sm:py-1.5 text-left text-xs font-medium',
                         activeSubId === 'off'
                           ? 'bg-accent text-white'
                           : 'text-ink hover:bg-white/[0.08] light:hover:bg-black/[0.05]',
@@ -672,7 +737,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
                           setMenuOpen('none');
                         }}
                         className={clsx(
-                          'w-full truncate rounded-xl px-2.5 py-1.5 text-left text-xs',
+                          'w-full truncate rounded-xl px-2.5 py-2 sm:py-1.5 text-left text-xs',
                           activeSubId === 'local'
                             ? 'bg-accent text-white'
                             : 'text-ink hover:bg-white/[0.08] light:hover:bg-black/[0.05]',
@@ -690,7 +755,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
                           setMenuOpen('none');
                         }}
                         className={clsx(
-                          'w-full truncate rounded-xl px-2.5 py-1.5 text-left text-xs',
+                          'w-full truncate rounded-xl px-2.5 py-2 sm:py-1.5 text-left text-xs',
                           activeSubId === s.id
                             ? 'bg-accent text-white'
                             : 'text-ink hover:bg-white/[0.08] light:hover:bg-black/[0.05]',
@@ -707,25 +772,23 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
                     )}
                   </div>
 
-                  {/* Load local .srt / .vtt */}
                   <div className="glass-divider-t pt-2 space-y-2">
                     <button
                       type="button"
                       onClick={() => subInputRef.current?.click()}
-                      className="flex h-8 w-full items-center justify-center gap-1.5 rounded-xl bg-white/[0.06] light:bg-black/[0.05] text-ink hover:bg-white/[0.11] text-[11.5px] font-medium transition-colors"
+                      className="flex h-9 sm:h-8 w-full items-center justify-center gap-1.5 rounded-xl bg-white/[0.06] light:bg-black/[0.05] text-ink hover:bg-white/[0.11] text-[11.5px] font-medium transition-colors"
                     >
                       <UploadSimple size={13} weight="bold" />
                       Load .srt / .vtt file
                     </button>
 
-                    {/* Timing sync offset */}
                     <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
                       <span className="text-ink-faint">Sync</span>
                       <div className="flex items-center gap-1 tabular-nums">
                         <button
                           type="button"
                           onClick={() => setSubOffset((v) => Number((v - 0.5).toFixed(1)))}
-                          className="rounded-lg bg-white/[0.06] light:bg-black/[0.05] hover:bg-white/[0.12] px-2 py-0.5 text-ink font-medium"
+                          className="rounded-lg bg-white/[0.06] light:bg-black/[0.05] hover:bg-white/[0.12] px-2 py-1 sm:py-0.5 text-ink font-medium"
                         >
                           −0.5s
                         </button>
@@ -740,14 +803,13 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
                         <button
                           type="button"
                           onClick={() => setSubOffset((v) => Number((v + 0.5).toFixed(1)))}
-                          className="rounded-lg bg-white/[0.06] light:bg-black/[0.05] hover:bg-white/[0.12] px-2 py-0.5 text-ink font-medium"
+                          className="rounded-lg bg-white/[0.06] light:bg-black/[0.05] hover:bg-white/[0.12] px-2 py-1 sm:py-0.5 text-ink font-medium"
                         >
                           +0.5s
                         </button>
                       </div>
                     </div>
 
-                    {/* Subtitle text size */}
                     <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
                       <span className="text-ink-faint">Size</span>
                       <div className="flex items-center gap-1">
@@ -757,7 +819,7 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
                             type="button"
                             onClick={() => setSubSize(sz)}
                             className={clsx(
-                              'w-7 rounded-lg py-0.5 text-[11px] font-semibold uppercase transition-colors',
+                              'w-8 sm:w-7 rounded-lg py-1 sm:py-0.5 text-[11px] font-semibold uppercase transition-colors',
                               subSize === sz
                                 ? 'bg-accent text-white'
                                 : 'bg-white/[0.06] light:bg-black/[0.05] text-ink-dull hover:text-ink',
@@ -773,14 +835,14 @@ export function VideoPlayer({ entry, thumbnailsEnabled = true }: VideoPlayerProp
               )}
             </div>
 
-            {/* Copy direct stream URL / VLC */}
             <button
               onClick={copyStreamLink}
-              className="glass-card text-ink-dull hover:text-ink flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium"
+              className="glass-card text-ink-dull hover:text-ink flex h-9 sm:h-8 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-medium"
               title="Copy direct stream URL for VLC / mpv / Infuse"
             >
               <Copy size={12} weight="bold" />
-              {copiedUrl ? 'Copied' : 'Stream URL'}
+              <span className="hidden sm:inline">{copiedUrl ? 'Copied' : 'Stream URL'}</span>
+              <span className="sm:hidden">{copiedUrl ? 'Copied' : 'URL'}</span>
             </button>
           </div>
         </div>

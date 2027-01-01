@@ -263,3 +263,30 @@ video[data-sub-size="md"]::cue {
 video[data-sub-size="lg"]::cue {
   font-size: 1.45em;
 }
+
+/* Clean minimal rendered Markdown styling inside PreviewModal */
+.md-preview {
+  color: var(--color-ink);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.md-preview h1 { font-size: 1.6em; font-weight: 700; margin: 0.4em 0 0.5em; letter-spacing: -0.02em; }
+.md-preview h2 { font-size: 1.3em; font-weight: 650; margin: 1.1em 0 0.4em; letter-spacing: -0.015em; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 0.25em; }
+.light .md-preview h2 { border-bottom-color: rgba(15,23,42,0.08); }
+.md-preview h3 { font-size: 1.1em; font-weight: 600; margin: 0.9em 0 0.35em; }
+.md-preview p { margin: 0.55em 0; }
+.md-preview ul, .md-preview ol { padding-left: 1.4em; margin: 0.5em 0; }
+.md-preview ul { list-style: disc; }
+.md-preview ol { list-style: decimal; }
+.md-preview li { margin: 0.2em 0; }
+.md-preview code { background: rgba(255,255,255,0.09); border-radius: 6px; padding: 0.12em 0.38em; font-family: "JetBrains Mono", monospace; font-size: 0.88em; }
+.light .md-preview code { background: rgba(15,23,42,0.07); }
+.md-preview pre { background: rgba(0,0,0,0.28); border-radius: 14px; padding: 0.9em 1em; overflow-x: auto; margin: 0.7em 0; }
+.light .md-preview pre { background: rgba(15,23,42,0.05); }
+.md-preview pre code { background: transparent; padding: 0; font-size: 12.5px; }
+.md-preview blockquote { border-left: 3px solid var(--color-accent); padding-left: 0.9em; color: var(--color-ink-dull); margin: 0.6em 0; }
+.md-preview a { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; }
+.md-preview hr { border: 0; border-top: 1px solid rgba(255,255,255,0.08); margin: 1em 0; }
+.md-preview table { width: 100%; border-collapse: collapse; margin: 0.7em 0; font-size: 12.5px; }
+.md-preview th, .md-preview td { border: 1px solid rgba(255,255,255,0.1); padding: 0.45em 0.65em; text-align: left; }
+.light .md-preview th, .light .md-preview td { border-color: rgba(15,23,42,0.1); }
