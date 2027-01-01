@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This personal self-hosted SpaceDock frontend uses the following packages and design patterns from Spacedrive:
+This personal self-hosted Home Drive frontend uses the following packages and design patterns from Spacedrive:
 
 - **Spacedrive UI components & layout inspiration** (`spacedriveapp/spacedrive` v2): Licensed under **Apache License 2.0** (see `SPACEDRIVE_LICENSE.txt` and `SPACEDRIVE_NOTICE.txt`).
   - Releases prior to 2026-03-24 were published under AGPL-3.0.
