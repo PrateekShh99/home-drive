@@ -7,7 +7,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: Build Rust Backend
-FROM rust:1.86-slim-bookworm AS server
+FROM rust:slim-bookworm AS server
 WORKDIR /app/backend
 COPY backend/Cargo.toml ./
 RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src

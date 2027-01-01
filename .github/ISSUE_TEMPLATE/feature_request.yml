@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest an enhancement or new feature for Home Drive
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Describe the feature
+      description: What would you like Home Drive to do and why is it useful?
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Additional context
+      description: Optional mockups, examples, or references.

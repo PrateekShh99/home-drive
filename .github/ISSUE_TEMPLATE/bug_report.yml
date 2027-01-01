@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a bug or unexpected behavior in Home Drive
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to '...'
+        2. Click '...'
+        3. See error
+    validations:
+      required: true
+  - type: dropdown
+    id: env
+    attributes:
+      label: Deployment method
+      options:
+        - Docker Compose (GHCR image)
+        - Docker local build
+        - Linux / macOS binary
+        - Windows
+        - Development (cargo + vite)
+  - type: input
+    id: device
+    attributes:
+      label: Browser / Device
+      placeholder: "e.g. Safari on iOS, Chrome on Windows"

@@ -18,6 +18,7 @@ Browse drives, stream 4K videos with subtitles, read ebooks & comics, mount clou
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)](https://www.docker.com/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-Streaming-007808?style=flat-square&logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![PWA](https://img.shields.io/badge/PWA-iOS%20%26%20Android-111827?style=flat-square&logo=pwa&logoColor=white)](#mobile--iphone-pwa)
+[![License: MIT](https://img.shields.io/badge/License-MIT-6366F1?style=flat-square)](LICENSE)
 
 <br />
 
@@ -121,7 +122,7 @@ Assign any layout per folder in **Settings → Look → Folder Blueprints** or b
 ```yaml
 services:
   home-drive:
-    build: .
+    image: ghcr.io/prateekshh99/home-drive:latest
     container_name: home-drive
     restart: unless-stopped
     ports:
@@ -146,8 +147,10 @@ services:
 ```
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
+
+*(Prefer building from source? Replace `image:` with `build: .` and run `docker compose up -d --build`.)*
 
 Open **`http://localhost:7420`** (or your server's LAN / Tailscale IP).
 
