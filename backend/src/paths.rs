@@ -247,8 +247,27 @@ fn is_cloud_path_mounted(mount_point: &Path) -> bool {
         .unwrap_or(false)
 }
 
+fn parse_drive_labels() -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    let Ok(val) = std::env::var("HOMEDRIVE_DRIVE_LABELS") else {
+        return map;
+    };
+    for pair in val.split(',') {
+        let Some((k, v)) = pair.split_once(':') else {
+            continue;
+        };
+        let key = k.trim();
+        let label = v.trim();
+        if !key.is_empty() && !label.is_empty() {
+            map.insert(normalize_key(Path::new(key)), label.to_string());
+        }
+    }
+    map
+}
+
 pub fn list_drives(allowed_roots: &[PathBuf], no_thumb_roots: &[PathBuf]) -> Vec<DriveInfo> {
     let disks = Disks::new_with_refreshed_list();
+    let custom_labels = parse_drive_labels();
     let mut drives = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
@@ -277,11 +296,12 @@ pub fn list_drives(allowed_roots: &[PathBuf], no_thumb_roots: &[PathBuf]) -> Vec
 
             let mount_str = display_path(root);
             let is_cloud = is_cloud_mount(&mount_str, &fs_type, no_thumb_roots);
-            let label = root
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| mount_str.clone());
+            let label = custom_labels.get(&key).cloned().unwrap_or_else(|| {
+                root.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| mount_str.clone())
+            });
 
             drives.push(DriveInfo {
                 id: key,
@@ -297,7 +317,11 @@ pub fn list_drives(allowed_roots: &[PathBuf], no_thumb_roots: &[PathBuf]) -> Vec
                 is_mounted: if is_cloud { is_cloud_path_mounted(root) } else { true },
                 thumbnails_enabled: !is_cloud,
                 // Never hit remote FUSE/rclone APIs just to render landing-page chips
-                quick_folders: if is_cloud { Vec::new() } else { read_quick_folders(root) },
+                quick_folders: if is_cloud {
+                    Vec::new()
+                } else {
+                    read_quick_folders(root, allowed_roots)
+                },
             });
         }
         drives.sort_by(|a, b| a.mount_point.to_lowercase().cmp(&b.mount_point.to_lowercase()));
@@ -357,7 +381,7 @@ pub fn list_drives(allowed_roots: &[PathBuf], no_thumb_roots: &[PathBuf]) -> Vec
             is_cloud,
             is_mounted: if is_cloud { is_cloud_path_mounted(mp) } else { true },
             thumbnails_enabled: !is_cloud,
-            quick_folders: if is_cloud { Vec::new() } else { read_quick_folders(mp) },
+            quick_folders: if is_cloud { Vec::new() } else { read_quick_folders(mp, allowed_roots) },
         });
     }
 
@@ -394,13 +418,23 @@ fn make_drive_label(raw_name: &str, mount_point: &str) -> String {
     }
 }
 
-fn read_quick_folders(mount: &Path) -> Vec<QuickFolder> {
+fn read_quick_folders(mount: &Path, skip_roots: &[PathBuf]) -> Vec<QuickFolder> {
     let Ok(rd) = std::fs::read_dir(mount) else {
         return Vec::new();
     };
+    let mount_key = normalize_key(mount);
+    let skip_keys: std::collections::HashSet<String> = skip_roots
+        .iter()
+        .map(|r| normalize_key(r))
+        .filter(|k| k != &mount_key)
+        .collect();
     let mut folders: Vec<QuickFolder> = rd
         .flatten()
         .filter_map(|e| {
+            let child_path = e.path();
+            if skip_keys.contains(&normalize_key(&child_path)) {
+                return None;
+            }
             let name = e.file_name().to_string_lossy().to_string();
             if name.starts_with('.')
                 || name.starts_with('$')
@@ -412,17 +446,20 @@ fn read_quick_folders(mount: &Path) -> Vec<QuickFolder> {
                         | "lost+found"
                         | "Windows"
                         | "Config.Msi"
+                        | "__pycache__"
+                        | "node_modules"
+                        | "target"
                 )
             {
                 return None;
             }
-            let meta = std::fs::symlink_metadata(e.path()).ok()?;
+            let meta = std::fs::symlink_metadata(&child_path).ok()?;
             if !meta.is_dir() || crate::fs_ops::is_hidden_entry(&name, &meta) {
                 return None;
             }
             Some(QuickFolder {
                 name,
-                path: display_path(&e.path()),
+                path: display_path(&child_path),
             })
         })
         .collect();

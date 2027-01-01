@@ -1020,23 +1020,36 @@ async fn api_fs_search(
         "All Drives".into()
     };
 
+    let skip_roots: Vec<PathBuf> = app
+        .allowed_roots
+        .iter()
+        .chain(app.no_thumb_roots.iter())
+        .cloned()
+        .collect();
+
     let (results, scanned, truncated) = tokio::task::spawn_blocking(move || {
         let mut all = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let mut total_scanned = 0usize;
         let mut any_trunc = false;
         let per_root_budget = 3000u64 / (search_roots.len().max(1) as u64);
 
-        for root in search_roots {
+        for root in &search_roots {
             let (mut res, sc, tr) = fs_ops::search_files(
-                &root,
+                root,
                 &query_str,
                 kind.as_deref(),
                 hidden,
                 limit,
                 &snapshot,
                 per_root_budget.max(800),
+                &skip_roots,
             );
-            all.append(&mut res);
+            for item in res.drain(..) {
+                if seen.insert(paths::normalize_key(Path::new(&item.path))) {
+                    all.push(item);
+                }
+            }
             total_scanned += sc;
             if tr {
                 any_trunc = true;

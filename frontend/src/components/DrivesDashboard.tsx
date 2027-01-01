@@ -47,22 +47,22 @@ export function DrivesDashboard({
   const deviceName = settings.deviceName?.trim() || system?.hostname || 'Home Server';
 
   return (
-    <div className="no-scrollbar scroll-smooth-touch h-full overflow-y-auto px-4 sm:px-9 pt-3 sm:pt-10 pb-24 md:pb-12">
-      <div className="mx-auto w-full max-w-[880px] space-y-5 sm:space-y-9">
+    <div className="no-scrollbar scroll-smooth-touch h-full overflow-y-auto px-4 sm:px-9 pt-2.5 sm:pt-10 pb-24 md:pb-12">
+      <div className="mx-auto w-full max-w-[880px] space-y-4 sm:space-y-9">
         {/* Quiet minimal header */}
-        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <header className="flex flex-col gap-3 sm:gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-ink text-[26px] sm:text-[30px] font-semibold tracking-[-0.025em] leading-none">
+            <h1 className="text-ink text-[24px] sm:text-[30px] font-semibold tracking-[-0.025em] leading-none">
               {deviceName}
             </h1>
-            <p className="text-ink-dull mt-2 text-[13.5px] tabular-nums leading-none">
+            <p className="text-ink-dull mt-1.5 sm:mt-2 text-[12.5px] sm:text-[13.5px] tabular-nums leading-none">
               {formatBytes(availBytes, 0)} free of {formatBytes(totalBytes, 0)}
             </p>
           </div>
 
           <button
             onClick={onOpenCommandPalette}
-            className="glass-card text-ink-dull hover:text-ink flex h-11 sm:h-10 w-full sm:w-[250px] items-center gap-2.5 rounded-full sm:rounded-xl px-4 sm:px-3.5 text-left text-[13.5px] transition-colors duration-150 active:scale-[0.99]"
+            className="glass-card text-ink-dull hover:text-ink flex h-10 w-full sm:w-[250px] items-center gap-2.5 rounded-full sm:rounded-xl px-3.5 text-left text-[13.5px] transition-colors duration-150 active:scale-[0.99]"
           >
             <MagnifyingGlass size={15} weight="bold" className="text-ink-faint shrink-0" />
             <span className="flex-1 truncate">Search…</span>
@@ -73,7 +73,7 @@ export function DrivesDashboard({
         </header>
 
         {/* Mounted Drives */}
-        <section className="space-y-3">
+        <section className="space-y-2 sm:space-y-3">
           <div className="flex items-center justify-between px-1">
             <div className="text-ink-faint text-[10.5px] font-semibold uppercase tracking-[0.07em]">
               Drives
@@ -94,14 +94,14 @@ export function DrivesDashboard({
               No visible drives. Manage visibility in Settings.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:gap-3.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:gap-3.5 sm:grid-cols-2">
               {visibleDrives.map((drive) => {
                 const pct = usagePercent(drive.usedBytes, drive.totalBytes);
                 const alias = getDriveAlias(drive, settings);
                 const extLink = getDriveLink(drive, settings) ?? getDefaultCloudWebUrl(drive);
                 const unmountedCloud = drive.isCloud && drive.isMounted === false;
                 const subtitle = unmountedCloud
-                  ? 'Not mounted · Tap to link or refresh'
+                  ? 'Not mounted · Tap to link'
                   : [drive.mountPoint, drive.isCloud ? 'Cloud' : drive.diskKind]
                       .filter(Boolean)
                       .join(' · ');
@@ -118,30 +118,41 @@ export function DrivesDashboard({
                         onNavigate({ type: 'browse', path: drive.mountPoint });
                       }
                     }}
-                    className="glass-card group relative flex cursor-pointer flex-col gap-3.5 sm:gap-5 rounded-[20px] p-4 sm:p-5 text-left transition-colors duration-150 active:scale-[0.99]"
+                    className="glass-card group relative flex cursor-pointer flex-col gap-2 sm:gap-4 rounded-[18px] sm:rounded-[20px] px-3.5 py-2.5 sm:p-5 text-left transition-colors duration-150 active:scale-[0.99]"
                   >
-                    <div className="flex items-center gap-3.5">
+                    <div className="flex items-center gap-3 sm:gap-3.5">
                       <img
                         src={drive.isCloud ? sdIcons.drive(dark) : sdIcons.hdd(dark)}
                         alt=""
                         draggable={false}
-                        className="size-11 shrink-0 object-contain"
+                        className="size-8 sm:size-11 shrink-0 object-contain"
                       />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-ink truncate text-[15px] font-semibold tracking-[-0.01em] leading-tight">
+                      <div className="min-w-0 flex-1 space-y-0.5 sm:space-y-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-ink truncate text-[14px] sm:text-[15px] font-semibold tracking-[-0.01em] leading-tight">
                             {alias}
                           </span>
                           {unmountedCloud && (
-                            <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-400">
+                            <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-400">
                               Unlinked
                             </span>
                           )}
                         </div>
-                        <div className="text-ink-faint truncate font-mono text-[11px] leading-tight">
+                        <div className="text-ink-faint truncate font-mono text-[10.5px] sm:text-[11px] leading-tight">
                           {subtitle}
                         </div>
                       </div>
+
+                      {!unmountedCloud && (
+                        <div className="shrink-0 text-right tabular-nums sm:hidden">
+                          <div className="text-ink text-[12px] font-semibold leading-tight">
+                            {formatBytes(drive.availableBytes, 0)} free
+                          </div>
+                          <div className="text-ink-faint text-[10px] leading-tight">
+                            of {formatBytes(drive.totalBytes, 0)}
+                          </div>
+                        </div>
+                      )}
 
                       {extLink && (
                         <a
@@ -149,30 +160,30 @@ export function DrivesDashboard({
                           target="_blank"
                           rel="noreferrer"
                           onClick={(e) => e.stopPropagation()}
-                          className="text-ink-dull hover:bg-white/[0.1] light:hover:bg-black/[0.06] hover:text-accent flex size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150"
+                          className="text-ink-dull hover:bg-white/[0.1] light:hover:bg-black/[0.06] hover:text-accent flex size-8 sm:size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150"
                           title={`Open ${extLink}`}
                           aria-label={`Open ${alias} web link`}
                         >
-                          <ArrowSquareOut size={16} weight="bold" />
+                          <ArrowSquareOut size={15} weight="bold" />
                         </a>
                       )}
                     </div>
 
                     {unmountedCloud ? (
-                      <div className="flex items-center justify-between text-[12px] leading-none">
+                      <div className="hidden sm:flex items-center justify-between pt-2 text-[12px] leading-none">
                         <span className="text-ink-faint">No active rclone mount</span>
                         <span className="text-accent font-medium">Set up →</span>
                       </div>
                     ) : (
-                      <div className="space-y-3">
-                        <div className="space-y-2">
-                          <div className="h-[5px] w-full overflow-hidden rounded-full bg-white/[0.1] light:bg-black/[0.08]">
+                      <div className="space-y-2 sm:space-y-3">
+                        <div className="space-y-0 sm:space-y-2">
+                          <div className="h-[3px] sm:h-[5px] w-full overflow-hidden rounded-full bg-white/[0.1] light:bg-black/[0.08]">
                             <div
                               className="bg-accent h-full rounded-full"
                               style={{ width: `${Math.max(2, pct)}%` }}
                             />
                           </div>
-                          <div className="flex items-center justify-between text-[12px] leading-none tabular-nums">
+                          <div className="hidden sm:flex items-center justify-between text-[12px] leading-none tabular-nums">
                             <span className="text-ink font-medium">
                               {formatBytes(drive.availableBytes, 0)} free
                             </span>
@@ -183,7 +194,7 @@ export function DrivesDashboard({
                         </div>
 
                         {drive.quickFolders.length > 0 && (
-                          <div className="no-scrollbar flex gap-1.5 overflow-x-auto pt-0.5">
+                          <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
                             {drive.quickFolders.slice(0, 4).map((qf) => (
                               <button
                                 key={qf.path}
@@ -192,7 +203,7 @@ export function DrivesDashboard({
                                   e.stopPropagation();
                                   onNavigate({ type: 'browse', path: qf.path });
                                 }}
-                                className="shrink-0 rounded-full bg-white/[0.06] light:bg-black/[0.045] px-2.5 py-1 text-[11px] font-medium text-ink-dull hover:bg-accent/18 hover:text-ink transition-colors duration-150"
+                                className="shrink-0 rounded-full bg-white/[0.06] light:bg-black/[0.045] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10.5px] sm:text-[11px] font-medium text-ink-dull hover:bg-accent/18 hover:text-ink transition-colors duration-150"
                               >
                                 {qf.name}
                               </button>
@@ -212,18 +223,18 @@ export function DrivesDashboard({
                   href={c.webUrl!}
                   target="_blank"
                   rel="noreferrer"
-                  className="glass-card flex items-center gap-3.5 rounded-[20px] p-5 text-left transition-colors duration-150 active:scale-[0.99]"
+                  className="glass-card flex items-center gap-3 sm:gap-3.5 rounded-[18px] sm:rounded-[20px] px-3.5 py-2.5 sm:p-5 text-left transition-colors duration-150 active:scale-[0.99]"
                 >
-                  <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-accent/14 text-accent">
-                    <Cloud size={22} weight="duotone" />
+                  <div className="flex size-8 sm:size-11 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-accent/14 text-accent">
+                    <Cloud size={18} weight="duotone" className="sm:size-[22px]" />
                   </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="text-ink truncate text-[15px] font-semibold leading-tight">{c.name}</div>
-                    <div className="text-ink-faint truncate text-[11px] leading-tight">
+                  <div className="min-w-0 flex-1 space-y-0.5 sm:space-y-1">
+                    <div className="text-ink truncate text-[14px] sm:text-[15px] font-semibold leading-tight">{c.name}</div>
+                    <div className="text-ink-faint truncate text-[10.5px] sm:text-[11px] leading-tight">
                       {c.rcloneRemote ? `rclone: ${c.rcloneRemote}` : c.webUrl}
                     </div>
                   </div>
-                  <ArrowSquareOut size={16} weight="bold" className="text-ink-faint shrink-0" />
+                  <ArrowSquareOut size={15} weight="bold" className="text-ink-faint shrink-0" />
                 </a>
               ))}
             </div>

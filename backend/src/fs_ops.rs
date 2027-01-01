@@ -198,12 +198,19 @@ pub fn search_files(
     limit: usize,
     state: &StateData,
     max_millis: u64,
+    skip_roots: &[PathBuf],
 ) -> (Vec<EntryInfo>, usize, bool) {
     let q = query.trim().to_lowercase();
     let start = Instant::now();
     let mut results = Vec::new();
     let mut scanned = 0usize;
     let mut truncated = false;
+    let root_key = normalize_key(root);
+    let skip_keys: HashSet<String> = skip_roots
+        .iter()
+        .map(|p| normalize_key(p))
+        .filter(|k| k != &root_key)
+        .collect();
 
     for entry in WalkDir::new(root)
         .follow_links(false)
@@ -212,6 +219,9 @@ pub fn search_files(
         .filter_entry(|e| {
             if e.depth() == 0 {
                 return true;
+            }
+            if !skip_keys.is_empty() && skip_keys.contains(&normalize_key(e.path())) {
+                return false;
             }
             let name = e.file_name().to_string_lossy();
             if matches!(
