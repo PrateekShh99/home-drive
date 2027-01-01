@@ -186,12 +186,34 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const sortMenuRef = useRef<HTMLDivElement>(null);
   const recentsRef = useRef(state.recents);
   const navSeqRef = useRef(0);
   const defaultsAppliedRef = useRef(false);
   useEffect(() => {
     recentsRef.current = state.recents;
   }, [state.recents]);
+
+  // Close Sort dropdown on outside click or Escape
+  useEffect(() => {
+    if (!sortMenuOpen) return;
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
+        setSortMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSortMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [sortMenuOpen]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -843,7 +865,7 @@ export default function App() {
 
             <div className="ml-auto flex shrink-0 items-center gap-1">
               {/* Sort menu (works in Grid, List, Media on BOTH iPhone and desktop!) */}
-              <div className="relative">
+              <div ref={sortMenuRef} className="relative">
                 <button
                   onClick={() => setSortMenuOpen((v) => !v)}
                   className="text-ink-dull hover:bg-white/[0.07] light:hover:bg-black/[0.04] hover:text-ink flex size-9 md:size-8 items-center justify-center rounded-full transition-colors"

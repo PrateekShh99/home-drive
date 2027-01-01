@@ -211,6 +211,10 @@ pub fn search_files(
         .map(|p| normalize_key(p))
         .filter(|k| k != &root_key)
         .collect();
+    let is_media_scan = matches!(
+        kind_filter,
+        Some("media") | Some("image") | Some("video") | Some("audio") | Some("ebook")
+    );
 
     for entry in WalkDir::new(root)
         .follow_links(false)
@@ -234,6 +238,9 @@ pub fn search_files(
                     | ".spacedock"
                     | "__pycache__"
             ) {
+                return false;
+            }
+            if is_media_scan && matches!(name.as_ref(), "Docker" | "AppData" | "thumbs" | "spacedock") {
                 return false;
             }
             if !include_hidden && name.starts_with('.') {

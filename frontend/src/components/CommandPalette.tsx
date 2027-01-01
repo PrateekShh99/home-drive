@@ -89,6 +89,15 @@ export function CommandPalette({
     return () => clearTimeout(timer);
   }, [open, query, kind, scope, currentRoot]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const visibleDrives = drives.filter((d) => !isDriveHidden(d, settings));
@@ -103,7 +112,7 @@ export function CommandPalette({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search input (16px on mobile so iOS Safari never auto-zooms) */}
-        <div className="glass-divider-b flex items-center gap-3 px-4 py-3">
+        <div className="glass-divider-b flex items-center gap-2.5 px-4 py-3">
           {loading ? (
             <SpinnerGap size={18} className="text-accent shrink-0 animate-spin" />
           ) : (
@@ -113,15 +122,37 @@ export function CommandPalette({
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') onClose();
-            }}
             placeholder="Search files & media…"
             className="text-ink placeholder:text-ink-faint flex-1 min-w-0 bg-transparent text-base sm:text-sm outline-none"
           />
+          {currentRoot && (
+            <div className="flex shrink-0 rounded-full bg-white/[0.06] light:bg-black/[0.05] p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setScope('current')}
+                className={clsx(
+                  'rounded-full px-2.5 h-7 sm:h-6 font-medium transition-colors',
+                  scope === 'current' ? 'bg-accent text-white' : 'text-ink-dull',
+                )}
+              >
+                Folder
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope('all')}
+                className={clsx(
+                  'rounded-full px-2.5 h-7 sm:h-6 font-medium transition-colors',
+                  scope === 'all' ? 'bg-accent text-white' : 'text-ink-dull',
+                )}
+              >
+                All
+              </button>
+            </div>
+          )}
           <button
+            type="button"
             onClick={onClose}
-            className="text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink flex size-9 shrink-0 items-center justify-center rounded-full"
+            className="text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink flex size-8 shrink-0 items-center justify-center rounded-full"
             aria-label="Close search"
           >
             <X size={16} weight="bold" />
@@ -132,6 +163,7 @@ export function CommandPalette({
         <div className="glass-divider-b flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3.5 py-2.5">
           {KINDS.map((k) => (
             <button
+              type="button"
               key={k.id}
               onClick={() => setKind(k.id)}
               className={clsx(
@@ -144,28 +176,6 @@ export function CommandPalette({
               {k.label}
             </button>
           ))}
-          {currentRoot && (
-            <div className="ml-auto flex shrink-0 rounded-full border border-white/[0.08] light:border-black/[0.08] bg-white/[0.04] light:bg-black/[0.03] p-0.5 text-[11px]">
-              <button
-                onClick={() => setScope('current')}
-                className={clsx(
-                  'rounded-full px-2.5 h-7 sm:h-6 font-medium transition-colors',
-                  scope === 'current' ? 'bg-accent text-white' : 'text-ink-dull',
-                )}
-              >
-                Folder
-              </button>
-              <button
-                onClick={() => setScope('all')}
-                className={clsx(
-                  'rounded-full px-2.5 h-7 sm:h-6 font-medium transition-colors',
-                  scope === 'all' ? 'bg-accent text-white' : 'text-ink-dull',
-                )}
-              >
-                All
-              </button>
-            </div>
-          )}
         </div>
 
         <div className="no-scrollbar scroll-smooth-touch flex-1 overflow-y-auto p-2">

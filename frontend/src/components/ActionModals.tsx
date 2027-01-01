@@ -30,6 +30,15 @@ export function TextPromptModal({
     if (open) setValue(initialValue);
   }, [open, initialValue]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handle = async (e: React.FormEvent) => {
@@ -93,6 +102,16 @@ export function ConfirmDeleteModal({
   onConfirm: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (paths.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [paths.length, onClose]);
+
   if (paths.length === 0) return null;
 
   const confirm = async () => {
@@ -180,6 +199,15 @@ export function TransferModal({
     };
   }, [mode, browsePath]);
 
+  useEffect(() => {
+    if (!mode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mode, onClose]);
+
   if (!mode) return null;
 
   const submit = async () => {
@@ -214,17 +242,30 @@ export function TransferModal({
 
         <div className="no-scrollbar scroll-smooth-touch min-h-[220px] flex-1 space-y-0.5 overflow-y-auto p-2">
           {!browsePath ? (
-            drives.map((d) => (
-              <button
-                key={d.id}
-                onClick={() => setBrowsePath(d.mountPoint)}
-                className="text-ink hover:bg-white/[0.06] light:hover:bg-black/[0.04] flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm"
-              >
-                <img src={d.isCloud ? sdIcons.drive(dark) : sdIcons.hdd(dark)} alt="" className="size-5 shrink-0 object-contain" />
-                <span className="flex-1 truncate">{settings ? getDriveAlias(d, settings) : d.label}</span>
-                <CaretRight size={13} weight="bold" className="text-ink-faint" />
-              </button>
-            ))
+            drives.map((d) => {
+              const disabled = d.isCloud && d.isMounted === false;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => setBrowsePath(d.mountPoint)}
+                  className={
+                    disabled
+                      ? 'text-ink-faint flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm opacity-50 cursor-not-allowed'
+                      : 'text-ink hover:bg-white/[0.06] light:hover:bg-black/[0.04] flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm'
+                  }
+                >
+                  <img src={d.isCloud ? sdIcons.drive(dark) : sdIcons.hdd(dark)} alt="" className="size-5 shrink-0 object-contain" />
+                  <span className="flex-1 truncate">{settings ? getDriveAlias(d, settings) : d.label}</span>
+                  {disabled ? (
+                    <span className="text-[10.5px]">Unlinked</span>
+                  ) : (
+                    <CaretRight size={13} weight="bold" className="text-ink-faint" />
+                  )}
+                </button>
+              );
+            })
           ) : (
             <>
               <button

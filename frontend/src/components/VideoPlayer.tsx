@@ -391,6 +391,12 @@ export function VideoPlayer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && menuOpen !== 'none') {
+        e.stopPropagation();
+        e.preventDefault();
+        setMenuOpen('none');
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.code === 'Space') {
         e.preventDefault();
@@ -403,8 +409,8 @@ export function VideoPlayer({
         toggleSubtitlesShortcut();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   });
 
   const streamBadge = useMemo(() => {
@@ -717,6 +723,7 @@ export function VideoPlayer({
               <button
                 type="button"
                 onClick={() => setMenuOpen('none')}
+                aria-label="Close menu"
                 className="text-ink-dull flex size-8 items-center justify-center rounded-full hover:bg-white/[0.08]"
               >
                 <X size={15} weight="bold" />
