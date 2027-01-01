@@ -1,3 +1,5 @@
+import { normDriveKey } from './settings';
+
 export interface FolderColorPreset {
   id: string;
   label: string;
@@ -20,25 +22,17 @@ export const FOLDER_COLORS: FolderColorPreset[] = [
   { id: 'graphite', label: 'Graphite', swatch: '#8b95a5', filter: 'saturate(0) brightness(1.04)' },
 ];
 
-export function normalizeColorKey(p: string): string {
-  const isWin = /^[a-zA-Z]:/.test(p) || p.includes('\\');
-  const s = isWin ? p.replace(/\//g, '\\').toLowerCase() : p.replace(/\\+/g, '/');
-  if (isWin && /^[a-z]:\\?$/.test(s)) return `${s[0]}:\\`;
-  if (!isWin && s === '/') return '/';
-  return s.replace(isWin ? /\\+$/ : /\/+$/, '');
-}
-
 export function getFolderColorId(
   path: string,
   folderColors?: Record<string, string>,
 ): string {
   if (!folderColors) return 'blue';
-  const key = normalizeColorKey(path);
+  const key = normDriveKey(path);
   const direct = folderColors[key] ?? folderColors[path];
   if (direct) return direct;
   // Also match if backend stored a slightly different slash/case variant
   for (const [k, v] of Object.entries(folderColors)) {
-    if (normalizeColorKey(k) === key) return v;
+    if (normDriveKey(k) === key) return v;
   }
   return 'blue';
 }

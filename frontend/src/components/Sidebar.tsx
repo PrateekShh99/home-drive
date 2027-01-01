@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatBytes } from '../lib/format';
 import { getFolderColorFilter } from '../lib/folderColors';
 import { getDriveIconSrc, sdIcons } from '../lib/sdIcons';
-import { getDriveAlias, isDriveHidden } from '../lib/settings';
+import { getDriveAlias, isDriveHidden, normDriveKey } from '../lib/settings';
 import { useIsDarkTheme } from '../lib/theme';
 import type { AppSettings, DriveInfo, PinItem, SystemInfo, TabRoute } from '../lib/types';
 
@@ -29,17 +29,9 @@ interface SidebarProps {
   onRemovePin: (path: string) => Promise<void>;
 }
 
-function normalizePath(p: string): string {
-  const isWin = /^[a-zA-Z]:/.test(p) || p.includes('\\');
-  const s = isWin ? p.replace(/\//g, '\\').toLowerCase() : p.replace(/\\+/g, '/');
-  if (isWin && /^[a-z]:\\?$/.test(s)) return `${s[0]}:\\`;
-  if (!isWin && s === '/') return '/';
-  return s.replace(isWin ? /\\+$/ : /\/+$/, '');
-}
-
 function isSameOrChild(target: string, base: string): boolean {
-  const a = normalizePath(target);
-  const b = normalizePath(base);
+  const a = normDriveKey(target);
+  const b = normDriveKey(base);
   if (a === b) return true;
   const sep = /^[a-z]:\\/.test(b) || b.includes('\\') ? '\\' : '/';
   return a.startsWith(b.endsWith(sep) ? b : `${b}${sep}`);
@@ -99,7 +91,7 @@ export function Sidebar({
     let bestPinLen = -1;
     for (const p of pins) {
       if (isSameOrChild(activeRoute.path, p.path)) {
-        const len = normalizePath(p.path).length;
+        const len = normDriveKey(p.path).length;
         if (len > bestPinLen) {
           bestPinLen = len;
           activePinPath = p.path;
@@ -110,7 +102,7 @@ export function Sidebar({
       let bestDriveLen = -1;
       for (const d of drives) {
         if (isSameOrChild(activeRoute.path, d.mountPoint)) {
-          const len = normalizePath(d.mountPoint).length;
+          const len = normDriveKey(d.mountPoint).length;
           if (len > bestDriveLen) {
             bestDriveLen = len;
             activeDriveId = d.id;

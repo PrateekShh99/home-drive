@@ -18,6 +18,8 @@ docker-compose.home-server.yml
 
 # Screenshots, scratch outputs, logs
 screenshots/
+!docs/screenshots/
+!docs/screenshots/*.png
 edge-shots/
 scratch/
 *.log

@@ -30,25 +30,9 @@ export function formatFullDate(iso: string | null): string {
   });
 }
 
-export function formatUptime(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const days = Math.floor(seconds / 86400);
-  const hrs = Math.floor((seconds % 86400) / 3600);
-  const mins = Math.floor((seconds % 3600) / 60);
-  if (days > 0) return `${days}d ${hrs}h`;
-  if (hrs > 0) return `${hrs}h ${mins}m`;
-  return `${mins}m`;
-}
-
 export function usagePercent(used: number, total: number): number {
   if (total <= 0) return 0;
   return Math.min(100, Math.max(0, (used / total) * 100));
-}
-
-export function usageColor(pct: number): string {
-  if (pct >= 90) return 'from-rose-500 to-orange-500';
-  if (pct >= 75) return 'from-amber-400 to-orange-500';
-  return 'from-violet-500 via-indigo-400 to-sky-400';
 }
 
 export function shortNameFromPath(path: string): string {
@@ -56,8 +40,4 @@ export function shortNameFromPath(path: string): string {
   if (!clean) return path;
   const parts = clean.split(/[\\/]/);
   return parts[parts.length - 1] || clean;
-}
-
-export function pathKey(path: string): string {
-  return path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
 }

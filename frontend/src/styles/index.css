@@ -446,10 +446,6 @@ body {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-.safe-pt {
-  padding-top: env(safe-area-inset-top);
-}
-
 @keyframes sd-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }

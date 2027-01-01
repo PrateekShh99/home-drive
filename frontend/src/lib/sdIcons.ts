@@ -130,17 +130,8 @@ export function getFileIconSrc(kind: FileKind, extension: string | undefined, da
   }
 }
 
-export function getSystemIcon(isWindows: boolean, dark: boolean): string {
-  if (isWindows) return PC;
-  return dark ? ServerDark : ServerLight;
-}
-
 export function supportsThumbnail(kind: FileKind, extension?: string): boolean {
   if (kind === 'image' || kind === 'video' || kind === 'audio') return true;
   const ext = (extension || '').toLowerCase();
   return ext === 'cbz' || ext === 'epub';
-}
-
-export function getShellIcon(dark: boolean): string {
-  return dark ? TerminalDark : TerminalLight;
 }

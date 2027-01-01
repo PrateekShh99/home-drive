@@ -33,7 +33,7 @@ import { PreviewModal } from './components/PreviewModal';
 import { SettingsModal, type SettingsTabId } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { api, getAuthToken, setAuthToken } from './lib/api';
-import { formatBytes } from './lib/format';
+import { formatBytes, shortNameFromPath } from './lib/format';
 import {
   emptySettings,
   getDriveAlias,
@@ -58,12 +58,6 @@ import type {
   TabRoute,
   ViewMode,
 } from './lib/types';
-
-function shortNameFromPath(p: string): string {
-  const clean = p.replace(/[\\/]+$/, '');
-  const parts = clean.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] || p || 'Drive';
-}
 
 function routeTitle(route: TabRoute): string {
   switch (route.type) {

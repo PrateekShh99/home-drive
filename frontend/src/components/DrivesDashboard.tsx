@@ -48,8 +48,8 @@ export function DrivesDashboard({
   const deviceName = settings.deviceName?.trim() || system?.hostname || 'Home Server';
 
   return (
-    <div className="no-scrollbar scroll-smooth-touch h-full overflow-y-auto px-4 sm:px-9 pt-6 sm:pt-10 pb-24 md:pb-12">
-      <div className="mx-auto w-full max-w-[880px] space-y-4 sm:space-y-9">
+    <div className="no-scrollbar scroll-smooth-touch h-full overflow-y-auto px-4 sm:px-9 pt-6 sm:pt-10 pb-28 md:pb-12">
+      <div className="mx-auto w-full max-w-[880px] space-y-7 sm:space-y-9">
         {/* Quiet minimal header */}
         <header className="flex flex-col gap-3 sm:gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -57,7 +57,7 @@ export function DrivesDashboard({
               {deviceName}
             </h1>
             <p className="text-ink-dull mt-1.5 sm:mt-2 text-[12.5px] sm:text-[13.5px] tabular-nums leading-none">
-              {formatBytes(availBytes, 0)} free of {formatBytes(totalBytes, 0)}
+              {formatBytes(availBytes, 2)} free of {formatBytes(totalBytes, 2)}
             </p>
           </div>
 
@@ -99,8 +99,10 @@ export function DrivesDashboard({
               {visibleDrives.map((drive) => {
                 const pct = usagePercent(drive.usedBytes, drive.totalBytes);
                 const alias = getDriveAlias(drive, settings);
-                const extLink = getDriveLink(drive, settings) ?? getDefaultCloudWebUrl(drive);
                 const unmountedCloud = drive.isCloud && drive.isMounted === false;
+                const extLink = unmountedCloud
+                  ? getDriveLink(drive, settings) ?? getDefaultCloudWebUrl(drive)
+                  : null;
                 const subtitle = unmountedCloud
                   ? 'Not mounted · Tap to link'
                   : [drive.mountPoint, drive.isCloud ? 'Cloud' : drive.diskKind]
