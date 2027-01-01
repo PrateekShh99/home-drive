@@ -1,21 +1,29 @@
 import {
+  ArrowClockwise,
   ArrowDown,
+  ArrowSquareOut,
   ArrowUp,
   CaretRight,
   Check,
+  Cloud,
   DotsThreeVertical,
   Play,
   PushPin,
 } from '@phosphor-icons/react';
 import clsx from 'clsx';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { formatBytes, formatRelativeDate } from '../lib/format';
 import { getFolderColorFilter } from '../lib/folderColors';
 import { sdIcons, supportsThumbnail } from '../lib/sdIcons';
-import { formatEntryLabel } from '../lib/settings';
+import {
+  formatEntryLabel,
+  getDefaultCloudWebUrl,
+  getDriveAlias,
+  getDriveLink,
+} from '../lib/settings';
 import { useIsDarkTheme } from '../lib/theme';
-import type { EntryInfo, SortDir, SortField, ViewMode } from '../lib/types';
+import type { AppSettings, DriveInfo, EntryInfo, SortDir, SortField, ViewMode } from '../lib/types';
 import { FileIcon } from './FileIcon';
 
 type GridDensity = 'compact' | 'comfortable' | 'large';
@@ -32,10 +40,14 @@ interface ExplorerViewProps {
   gridDensity?: GridDensity;
   showExtensions?: boolean;
   multiSelectMode?: boolean;
+  activeDrive?: DriveInfo | null;
+  settings?: AppSettings;
   onSort: (field: SortField) => void;
   onSelect: (entry: EntryInfo, multi?: boolean) => void;
   onOpen: (entry: EntryInfo) => void;
   onContextOpen: (entry: EntryInfo) => void;
+  onRefresh?: () => void;
+  onOpenCloudSettings?: () => void;
 }
 
 const GRID_DENSITY_STYLES: Record<
@@ -72,10 +84,10 @@ function SelectBadge({ selected }: { selected: boolean }) {
   return (
     <span
       className={clsx(
-        'flex size-6 items-center justify-center rounded-full border transition-all backdrop-blur-md shrink-0',
+        'flex size-6 items-center justify-center rounded-full border shrink-0 transition-colors duration-150',
         selected
           ? 'bg-accent border-accent text-white shadow-sm'
-          : 'bg-black/35 light:bg-white/70 border-white/45 light:border-slate-400/60 text-transparent',
+          : 'bg-black/45 light:bg-white/85 border-white/50 light:border-slate-400/60 text-transparent',
       )}
     >
       <Check size={12} weight="bold" />
@@ -83,7 +95,7 @@ function SelectBadge({ selected }: { selected: boolean }) {
   );
 }
 
-function SdThumb({
+const SdThumb = memo(function SdThumb({
   entry,
   size = 84,
   fill = false,
@@ -138,7 +150,7 @@ function SdThumb({
           extension={entry.extension}
           size={44}
           colorFilter={colorFilter}
-          className={clsx('transition-opacity duration-200', loaded && 'opacity-0')}
+          className={loaded ? 'opacity-0' : undefined}
         />
         {activeSrc && (
           <img
@@ -149,13 +161,14 @@ function SdThumb({
             onLoad={() => setLoadedSrc(activeSrc)}
             onError={onImgError}
             className={clsx(
-              'absolute inset-0 h-full w-full object-cover transition-opacity duration-200',
+              'absolute inset-0 h-full w-full object-cover transition-opacity duration-150',
               !loaded && 'opacity-0',
             )}
           />
         )}
+        {/* NO backdrop-blur inside scroll tiles — huge iPhone FPS win */}
         {entry.kind === 'video' && (
-          <div className="absolute bottom-2 right-2 flex size-7 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md">
+          <div className="absolute bottom-2 right-2 flex size-7 items-center justify-center rounded-full bg-black/70 text-white">
             <Play size={11} weight="fill" />
           </div>
         )}
@@ -173,7 +186,7 @@ function SdThumb({
         extension={entry.extension}
         size={size}
         colorFilter={colorFilter}
-        className={clsx('transition-opacity duration-150', loaded && 'opacity-0')}
+        className={loaded ? 'opacity-0' : undefined}
       />
       {activeSrc && (
         <img
@@ -193,7 +206,7 @@ function SdThumb({
       {entry.kind === 'video' && (
         <div
           className={clsx(
-            'absolute flex items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm',
+            'absolute flex items-center justify-center rounded-full bg-black/70 text-white',
             size <= 32 ? 'bottom-0 right-0 size-3.5' : 'bottom-1 right-1 size-5',
           )}
         >
@@ -202,7 +215,7 @@ function SdThumb({
       )}
     </div>
   );
-}
+});
 
 function LoadingSkeleton({ viewMode, gridDensity }: { viewMode: ViewMode; gridDensity: GridDensity }) {
   if (viewMode === 'list') {
@@ -274,7 +287,7 @@ function ColumnView({
   const renderCol = (items: EntryInfo[], colIndex: number, key: string) => (
     <div
       key={key}
-      className="glass-divider-r h-full w-[240px] sm:w-[260px] shrink-0 overflow-y-auto p-2 pb-32 md:pb-4 space-y-0.5"
+      className="glass-divider-r scroll-smooth-touch h-full w-[240px] sm:w-[260px] shrink-0 overflow-y-auto p-2 pb-32 md:pb-4 space-y-0.5"
     >
       {items.length === 0 && (
         <div className="text-ink-faint px-3 py-8 text-center text-xs">Empty</div>
@@ -293,7 +306,7 @@ function ColumnView({
               else onOpen(item);
             }}
             className={clsx(
-              'flex h-11 sm:h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] transition-colors',
+              'flex h-11 sm:h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] transition-colors duration-150',
               selected || expanded
                 ? 'bg-accent text-white font-medium'
                 : 'text-ink hover:bg-white/[0.06] light:hover:bg-black/[0.04]',
@@ -344,21 +357,22 @@ export function ExplorerView({
   gridDensity = 'comfortable',
   showExtensions = true,
   multiSelectMode = false,
+  activeDrive,
+  settings,
   onSort,
   onSelect,
   onOpen,
   onContextOpen,
+  onRefresh,
+  onOpenCloudSettings,
 }: ExplorerViewProps) {
   const dark = useIsDarkTheme();
   const density = GRID_DENSITY_STYLES[gridDensity] ?? GRID_DENSITY_STYLES.comfortable;
 
   const handleContextMenu = (entry: EntryInfo, e: React.MouseEvent) => {
     e.preventDefault();
-    if (entry.isDir) {
-      onContextOpen(entry);
-    } else {
-      onOpen(entry);
-    }
+    if (entry.isDir) onContextOpen(entry);
+    else onOpen(entry);
   };
 
   const handleItemClick = (entry: EntryInfo, e: React.MouseEvent) => {
@@ -368,16 +382,67 @@ export function ExplorerView({
     }
     const multi = e.ctrlKey || e.metaKey;
     const isTouchLayout = window.innerWidth < 1024;
-    if (isTouchLayout && !multi) {
-      onOpen(entry);
-    } else {
-      onSelect(entry, multi);
-    }
+    if (isTouchLayout && !multi) onOpen(entry);
+    else onSelect(entry, multi);
   };
 
   if (loading) return <LoadingSkeleton viewMode={viewMode} gridDensity={gridDensity} />;
 
   if (entries.length === 0) {
+    // Helpful actionable empty state for unmounted/empty Cloud drives (e.g. Google Drive rclone)
+    if (activeDrive?.isCloud && settings) {
+      const alias = getDriveAlias(activeDrive, settings);
+      const extUrl = getDriveLink(activeDrive, settings) ?? getDefaultCloudWebUrl(activeDrive);
+      const unmounted = activeDrive.isMounted === false;
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-4 px-6 pb-32 text-center">
+          <div className="flex size-16 items-center justify-center rounded-3xl bg-accent/14 text-accent">
+            <Cloud size={32} weight="duotone" />
+          </div>
+          <div className="space-y-1.5 max-w-sm">
+            <div className="text-ink text-[16px] font-semibold">
+              {unmounted ? `${alias} isn't mounted yet` : `${alias} is empty`}
+            </div>
+            <p className="text-ink-faint text-xs leading-relaxed">
+              {unmounted
+                ? 'No active rclone mount was detected at this folder. Open it in your browser, refresh after mounting, or copy the setup command.'
+                : 'No files are visible in this folder yet. Refresh or open the web app.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                className="glass-card text-ink flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-medium active:scale-95"
+              >
+                <ArrowClockwise size={14} weight="bold" /> Refresh
+              </button>
+            )}
+            {extUrl && (
+              <a
+                href={extUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="bg-accent hover:bg-accent-deep flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-semibold text-white active:scale-95"
+              >
+                <ArrowSquareOut size={14} weight="bold" /> Open {alias}
+              </a>
+            )}
+            {onOpenCloudSettings && (
+              <button
+                type="button"
+                onClick={onOpenCloudSettings}
+                className="glass-card text-ink flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-medium active:scale-95"
+              >
+                <Cloud size={14} weight="bold" /> Link rclone
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-6 pb-32 text-center">
         <img src={sdIcons.folder(dark)} alt="" className="size-16 opacity-60 object-contain" />
@@ -405,7 +470,7 @@ export function ExplorerView({
 
   if (viewMode === 'media') {
     return (
-      <div className="h-full overflow-y-auto p-3 sm:p-4 pb-32 md:pb-8">
+      <div className="scroll-smooth-touch h-full overflow-y-auto p-3 sm:p-4 pb-36 md:pb-8">
         <div className={clsx('grid', MEDIA_DENSITY_COLS[gridDensity] ?? MEDIA_DENSITY_COLS.comfortable)}>
           {entries.map((entry) => {
             const selected = selectedPaths.has(entry.path);
@@ -418,7 +483,7 @@ export function ExplorerView({
                 }}
                 onContextMenu={(e) => handleContextMenu(entry, e)}
                 className={clsx(
-                  'group relative aspect-square cursor-pointer overflow-hidden rounded-2xl border transition-all',
+                  'cv-grid-item group relative aspect-square cursor-pointer overflow-hidden rounded-2xl border',
                   selected
                     ? 'border-accent ring-2 ring-accent/45'
                     : 'border-white/[0.06] light:border-black/[0.06]',
@@ -440,7 +505,7 @@ export function ExplorerView({
                       e.stopPropagation();
                       onContextOpen(entry);
                     }}
-                    className="absolute top-1.5 right-1.5 flex size-8 sm:size-7 items-center justify-center rounded-full bg-black/55 text-white/95 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/80 transition-opacity backdrop-blur-md"
+                    className="absolute top-1.5 right-1.5 flex size-8 sm:size-7 items-center justify-center rounded-full bg-black/68 text-white/95 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/85 transition-opacity duration-150"
                     aria-label="Item options"
                   >
                     <DotsThreeVertical size={14} weight="bold" />
@@ -461,8 +526,8 @@ export function ExplorerView({
     };
 
     return (
-      <div className="h-full overflow-y-auto pb-32 md:pb-8">
-        <div className="glass-divider-b sticky top-0 z-10 grid grid-cols-[1fr_40px] sm:grid-cols-[minmax(220px,1.9fr)_120px_90px_88px_36px] items-center gap-3 px-4 py-2.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-faint backdrop-blur-xl">
+      <div className="scroll-smooth-touch h-full overflow-y-auto pb-36 md:pb-8">
+        <div className="glass-divider-b sticky top-0 z-10 grid grid-cols-[1fr_40px] sm:grid-cols-[minmax(220px,1.9fr)_120px_90px_88px_36px] items-center gap-3 px-4 py-2.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-faint bg-[var(--color-sidebar)]/95">
           <button onClick={() => onSort('name')} className="hover:text-ink flex items-center gap-1 text-left">
             Name {sortIcon('name')}
           </button>
@@ -490,7 +555,7 @@ export function ExplorerView({
                 }}
                 onContextMenu={(e) => handleContextMenu(entry, e)}
                 className={clsx(
-                  'grid h-14 sm:h-11 grid-cols-[1fr_40px] sm:grid-cols-[minmax(220px,1.9fr)_120px_90px_88px_36px] items-center gap-3 rounded-xl px-3 cursor-pointer transition-colors',
+                  'cv-list-item grid h-14 sm:h-11 grid-cols-[1fr_40px] sm:grid-cols-[minmax(220px,1.9fr)_120px_90px_88px_36px] items-center gap-3 rounded-xl px-3 cursor-pointer transition-colors duration-150',
                   isSelected
                     ? 'bg-accent/18 ring-1 ring-inset ring-accent/40'
                     : 'hover:bg-white/[0.05] light:hover:bg-black/[0.035]',
@@ -552,7 +617,7 @@ export function ExplorerView({
   }
 
   return (
-    <div className="h-full overflow-y-auto p-3.5 sm:p-6 pb-32 md:pb-8">
+    <div className="scroll-smooth-touch h-full overflow-y-auto p-3.5 sm:p-6 pb-36 md:pb-8">
       <div className={clsx('grid', density.cols)}>
         {entries.map((entry) => {
           const selected = selectedPaths.has(entry.path);
@@ -565,7 +630,7 @@ export function ExplorerView({
               }}
               onContextMenu={(e) => handleContextMenu(entry, e)}
               className={clsx(
-                'group relative self-start flex flex-col items-center gap-2 rounded-[20px] cursor-pointer select-none transition-colors',
+                'cv-grid-item group relative self-start flex flex-col items-center gap-2 rounded-[20px] cursor-pointer select-none transition-colors duration-150',
                 density.pad,
                 selected
                   ? 'bg-accent/[0.12] ring-1 ring-inset ring-accent/45'
@@ -582,7 +647,7 @@ export function ExplorerView({
                     e.stopPropagation();
                     onContextOpen(entry);
                   }}
-                  className="text-ink-faint hover:bg-white/[0.12] light:hover:bg-black/[0.08] hover:text-ink absolute top-1 right-1 z-10 flex size-8 sm:size-7 items-center justify-center rounded-full opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                  className="text-ink-faint hover:bg-white/[0.12] light:hover:bg-black/[0.08] hover:text-ink absolute top-1 right-1 z-10 flex size-8 sm:size-7 items-center justify-center rounded-full opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-150"
                   aria-label="Item options"
                 >
                   <DotsThreeVertical size={14} weight="bold" />
@@ -601,7 +666,7 @@ export function ExplorerView({
               <div className="flex w-full flex-col items-center text-center">
                 <div
                   className={clsx(
-                    'inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 leading-snug transition-colors',
+                    'inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 leading-snug',
                     density.label,
                     selected ? 'text-ink font-semibold' : 'text-ink',
                   )}

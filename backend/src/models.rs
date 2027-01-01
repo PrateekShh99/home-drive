@@ -41,6 +41,7 @@ pub struct DriveInfo {
     pub used_bytes: u64,
     pub is_removable: bool,
     pub is_cloud: bool,
+    pub is_mounted: bool,
     pub thumbnails_enabled: bool,
     pub quick_folders: Vec<QuickFolder>,
 }
@@ -153,6 +154,18 @@ pub struct RecentItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
+pub struct CloudConnection {
+    pub id: String,
+    pub name: String,
+    /// "gdrive" | "onedrive" | "dropbox" | "s3" | "nextcloud" | "webdav" | "custom"
+    pub provider: String,
+    pub web_url: Option<String>,
+    pub mount_path: Option<String>,
+    pub rclone_remote: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
     pub device_name: Option<String>,
     /// Normalized mount point -> custom label
@@ -163,6 +176,8 @@ pub struct AppSettings {
     pub drive_links: HashMap<String, String>,
     /// Custom folders scanned by the Media tab (empty = all local drives)
     pub media_roots: Vec<String>,
+    /// User-configured cloud links & rclone remotes
+    pub cloud_connections: Vec<CloudConnection>,
     pub default_view: Option<String>,
     pub default_sort: Option<String>,
     pub default_sort_dir: Option<String>,

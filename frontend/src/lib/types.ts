@@ -51,6 +51,7 @@ export interface DriveInfo {
   usedBytes: number;
   isRemovable: boolean;
   isCloud: boolean;
+  isMounted?: boolean;
   thumbnailsEnabled: boolean;
   quickFolders: QuickFolder[];
 }
@@ -143,12 +144,31 @@ export interface RecentItem {
   visitedAt: string;
 }
 
+export type CloudProvider =
+  | 'gdrive'
+  | 'onedrive'
+  | 'dropbox'
+  | 's3'
+  | 'nextcloud'
+  | 'webdav'
+  | 'custom';
+
+export interface CloudConnection {
+  id: string;
+  name: string;
+  provider: CloudProvider;
+  webUrl?: string | null;
+  mountPath?: string | null;
+  rcloneRemote?: string | null;
+}
+
 export interface AppSettings {
   deviceName?: string | null;
   driveAliases: Record<string, string>;
   hiddenDrives: string[];
   driveLinks: Record<string, string>;
   mediaRoots: string[];
+  cloudConnections?: CloudConnection[];
   defaultView?: ViewMode | null;
   defaultSort?: SortField | null;
   defaultSortDir?: SortDir | null;

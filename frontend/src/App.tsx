@@ -30,7 +30,7 @@ import { ExplorerView } from './components/ExplorerView';
 import { FileIcon } from './components/FileIcon';
 import { InspectorPanel } from './components/InspectorPanel';
 import { PreviewModal } from './components/PreviewModal';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, type SettingsTabId } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { api, getAuthToken, setAuthToken } from './lib/api';
 import { formatBytes } from './lib/format';
@@ -124,6 +124,7 @@ export default function App() {
   const settings: AppSettings = state.settings ?? emptySettings();
   const [authNeeded, setAuthNeeded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('general');
 
   const displayDeviceName = settings.deviceName?.trim() || system?.hostname || 'Home Server';
   useEffect(() => {
@@ -604,7 +605,7 @@ export default function App() {
   return (
     /* h-[100dvh] keeps iPhone Safari's dynamic address bar from overlapping the floating dock */
     <div
-      className="glass-canvas text-ink relative flex h-[100dvh] w-full overflow-hidden p-0 md:p-3 md:gap-3"
+      className="glass-canvas text-ink fixed inset-0 md:relative md:inset-auto flex h-full md:h-[100dvh] w-full overflow-hidden p-0 md:p-3 md:gap-3"
       onDragOver={(e) => {
         e.preventDefault();
         if (e.dataTransfer.types.includes('Files')) setDraggingFiles(true);
@@ -633,11 +634,13 @@ export default function App() {
         folderColors={state.folderColors}
         settings={settings}
         activeRoute={activeRoute}
-        theme={theme}
         mobileOpen={sidebarMobileOpen}
         onCloseMobile={() => setSidebarMobileOpen(false)}
         onNavigate={navigate}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => {
+          setSettingsTab('general');
+          setSettingsOpen(true);
+        }}
         onRemovePin={async (path) => {
           const pins = await api.removePin(path);
           setState((s) => ({ ...s, pins }));
@@ -927,6 +930,10 @@ export default function App() {
               onNavigate={navigate}
               onOpenRecent={handleOpenRecent}
               onOpenCommandPalette={() => setPaletteOpen(true)}
+              onOpenCloudSettings={() => {
+                setSettingsTab('cloud');
+                setSettingsOpen(true);
+              }}
             />
           ) : (
             <ExplorerView
@@ -941,6 +948,8 @@ export default function App() {
               gridDensity={settings.gridDensity ?? 'comfortable'}
               showExtensions={settings.showExtensions ?? true}
               multiSelectMode={multiSelectMode}
+              activeDrive={activeDrive}
+              settings={settings}
               onSort={handleSort}
               onSelect={handleSelect}
               onOpen={handleOpen}
@@ -948,6 +957,14 @@ export default function App() {
                 setInspectorEntry(entry);
                 setSelectedPaths(new Set([entry.path]));
                 setInspectorMobileOpen(true);
+              }}
+              onRefresh={() => {
+                loadMeta();
+                loadActiveView();
+              }}
+              onOpenCloudSettings={() => {
+                setSettingsTab('cloud');
+                setSettingsOpen(true);
               }}
             />
           )}
@@ -971,6 +988,8 @@ export default function App() {
       {/* Floating Inspector Panel */}
       <InspectorPanel
         entry={showInspectorEntry}
+        drives={drives}
+        settings={settings}
         thumbnailsEnabled={thumbsEnabled}
         folderColors={state.folderColors}
         mobileOpen={inspectorMobileOpen}
@@ -996,8 +1015,8 @@ export default function App() {
       {/* Floating iPhone bulk selection bar above dock (prevents top toolbar clipping) */}
       {selectedPaths.size > 0 && activeRoute.type !== 'home' && (
         <div
-          className="glass-dock fixed bottom-[76px] inset-x-3 z-40 flex items-center justify-between gap-2 rounded-full px-3 py-1.5 md:hidden"
-          style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+          className="glass-dock fixed inset-x-3 z-40 flex items-center justify-between gap-2 rounded-full px-3 py-1.5 md:hidden"
+          style={{ bottom: 'calc(max(0.625rem, env(safe-area-inset-bottom)) + 64px)' }}
         >
           <span className="text-ink pl-1.5 text-xs font-semibold tabular-nums">
             {selectedPaths.size} selected
@@ -1030,9 +1049,15 @@ export default function App() {
         <div
           className={clsx(
             'glass-dock fixed md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:w-[320px] z-40 flex items-center gap-3 rounded-full px-3 py-2',
-            selectedPaths.size > 0 && activeRoute.type !== 'home' ? 'bottom-[136px]' : 'bottom-[76px]',
           )}
-          style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+          style={{
+            bottom:
+              typeof window !== 'undefined' && window.innerWidth >= 768
+                ? undefined
+                : selectedPaths.size > 0 && activeRoute.type !== 'home'
+                  ? 'calc(max(0.625rem, env(safe-area-inset-bottom)) + 124px)'
+                  : 'calc(max(0.625rem, env(safe-area-inset-bottom)) + 64px)',
+          }}
         >
           <audio
             ref={miniAudioRef}
@@ -1072,10 +1097,10 @@ export default function App() {
         </div>
       )}
 
-      {/* Floating Apple-style iPhone Glass Dock */}
+      {/* Floating Apple-style iPhone Glass Capsule Dock */}
       <nav
-        className="glass-dock fixed bottom-3 inset-x-3 z-40 grid grid-cols-4 rounded-[22px] p-1 md:hidden"
-        style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+        className="glass-dock fixed inset-x-3 z-40 grid grid-cols-4 rounded-full p-1 md:hidden"
+        style={{ bottom: 'max(0.625rem, env(safe-area-inset-bottom))' }}
       >
         <button
           onClick={() => navigate({ type: 'home' })}
@@ -1158,6 +1183,7 @@ export default function App() {
 
       <SettingsModal
         open={settingsOpen}
+        initialTab={settingsTab}
         system={system}
         drives={drives}
         settings={settings}
@@ -1175,6 +1201,7 @@ export default function App() {
       <PreviewModal
         entry={previewEntry}
         siblings={displayedEntries}
+        drives={drives}
         thumbnailsEnabled={thumbsEnabled}
         settings={settings}
         onClose={() => setPreviewEntry(null)}

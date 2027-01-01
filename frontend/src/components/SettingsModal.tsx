@@ -1,5 +1,9 @@
 import {
+  ArrowSquareOut,
   Broom,
+  Check,
+  Cloud,
+  Copy,
   Desktop,
   Eye,
   EyeSlash,
@@ -8,6 +12,7 @@ import {
   HardDrives,
   Link as LinkIcon,
   Palette,
+  Plus,
   Sliders,
   Trash,
   X,
@@ -16,11 +21,20 @@ import clsx from 'clsx';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { formatBytes } from '../lib/format';
-import { getDriveAlias, getDriveLink, isDriveHidden, normDriveKey } from '../lib/settings';
+import {
+  CLOUD_PROVIDERS,
+  getDefaultCloudWebUrl,
+  getDriveAlias,
+  getDriveLink,
+  isDriveHidden,
+  normDriveKey,
+} from '../lib/settings';
 import { SD_THEMES, type SdTheme } from '../lib/theme';
 import type {
   AppSettings,
   CacheStatsResponse,
+  CloudConnection,
+  CloudProvider,
   DriveInfo,
   SortDir,
   SortField,
@@ -28,8 +42,11 @@ import type {
   ViewMode,
 } from '../lib/types';
 
+export type SettingsTabId = 'general' | 'cloud' | 'appearance' | 'media' | 'system';
+
 interface SettingsModalProps {
   open: boolean;
+  initialTab?: SettingsTabId;
   system: SystemInfo | null;
   drives: DriveInfo[];
   settings: AppSettings;
@@ -41,8 +58,6 @@ interface SettingsModalProps {
   onToast: (msg: string) => void;
 }
 
-type TabId = 'general' | 'appearance' | 'media' | 'system';
-
 function fmtUptime(sec: number): string {
   const d = Math.floor(sec / 86400);
   const h = Math.floor((sec % 86400) / 3600);
@@ -52,8 +67,16 @@ function fmtUptime(sec: number): string {
   return `${m}m`;
 }
 
+function makeId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `c_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export function SettingsModal({
   open,
+  initialTab = 'general',
   system,
   drives,
   settings,
@@ -64,7 +87,7 @@ export function SettingsModal({
   onClearRecents,
   onToast,
 }: SettingsModalProps) {
-  const [tab, setTab] = useState<TabId>('general');
+  const [tab, setTab] = useState<SettingsTabId>(initialTab);
   const [deviceDraft, setDeviceDraft] = useState('');
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [links, setLinks] = useState<Record<string, string>>({});
@@ -72,8 +95,17 @@ export function SettingsModal({
   const [cacheStats, setCacheStats] = useState<CacheStatsResponse | null>(null);
   const [clearing, setClearing] = useState(false);
 
+  // Cloud connection composer
+  const [cProvider, setCProvider] = useState<CloudProvider>('gdrive');
+  const [cName, setCName] = useState('');
+  const [cUrl, setCUrl] = useState('https://drive.google.com');
+  const [cRemote, setCRemote] = useState('gdrive:');
+  const [cMount, setCMount] = useState('');
+  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+
   useEffect(() => {
     if (!open) return;
+    setTab(initialTab);
     setDeviceDraft(settings.deviceName || '');
     const a: Record<string, string> = {};
     const l: Record<string, string> = {};
@@ -85,7 +117,7 @@ export function SettingsModal({
     setAliases(a);
     setLinks(l);
     api.getCacheStats().then(setCacheStats).catch(() => setCacheStats(null));
-  }, [open, settings, drives]);
+  }, [open, initialTab, settings, drives]);
 
   useEffect(() => {
     if (!open) return;
@@ -125,6 +157,41 @@ export function SettingsModal({
     onToast('Drive updated');
   };
 
+  const addCloudConnection = async () => {
+    const meta = CLOUD_PROVIDERS.find((p) => p.id === cProvider) ?? CLOUD_PROVIDERS[0];
+    const name = cName.trim() || meta.label;
+    const conn: CloudConnection = {
+      id: makeId(),
+      name,
+      provider: cProvider,
+      webUrl: cUrl.trim() || null,
+      rcloneRemote: cRemote.trim() || null,
+      mountPath: cMount.trim() || null,
+    };
+    const next = [...(settings.cloudConnections ?? []), conn];
+    await onSaveSettings({ ...settings, cloudConnections: next });
+    setCName('');
+    setCMount('');
+    onToast(`Added ${name}`);
+  };
+
+  const removeCloudConnection = async (id: string) => {
+    const next = (settings.cloudConnections ?? []).filter((c) => c.id !== id);
+    await onSaveSettings({ ...settings, cloudConnections: next });
+    onToast('Connection removed');
+  };
+
+  const copyCommand = async (key: string, cmd: string) => {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopiedCmd(key);
+      onToast('Copied rclone command');
+      setTimeout(() => setCopiedCmd(null), 1500);
+    } catch {
+      onToast('Could not copy command');
+    }
+  };
+
   const addMediaRoot = async () => {
     const cleaned = mediaRootDraft.trim();
     if (!cleaned) return;
@@ -157,45 +224,51 @@ export function SettingsModal({
     }
   };
 
-  const tabs: { id: TabId; label: string; icon: typeof Sliders }[] = [
+  const tabs: { id: SettingsTabId; label: string; icon: typeof Sliders }[] = [
     { id: 'general', label: 'General', icon: HardDrives },
+    { id: 'cloud', label: 'Cloud', icon: Cloud },
     { id: 'appearance', label: 'Look', icon: Palette },
     { id: 'media', label: 'Media', icon: FilmStrip },
     { id: 'system', label: 'System', icon: Desktop },
   ];
 
+  const cloudConns = settings.cloudConnections ?? [];
+  const cloudDrives = drives.filter((d) => d.isCloud);
+  const sampleCmd = `rclone mount ${cRemote.trim() || 'remote:'} ${cMount.trim() || '/mnt/cloud'} --daemon --vfs-cache-mode writes --allow-other`;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/62"
       onClick={onClose}
     >
       <div
-        className="glass-panel flex w-full sm:max-w-[600px] max-h-[88dvh] sm:max-h-[82vh] flex-col overflow-hidden rounded-t-[26px] sm:rounded-[24px] animate-sd-sheet safe-pb"
+        className="glass-panel flex w-full sm:max-w-[620px] max-h-[90dvh] sm:max-h-[82vh] flex-col overflow-hidden rounded-t-[26px] sm:rounded-[24px] animate-sd-sheet"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Mobile grabber */}
-        <div className="flex justify-center pt-2.5 pb-1 sm:hidden">
+        {/* Symmetric mobile grabber */}
+        <div className="flex shrink-0 justify-center pt-3 pb-1 sm:hidden">
           <div className="h-1 w-9 rounded-full bg-white/25 light:bg-black/20" />
         </div>
 
-        {/* Header */}
-        <div className="glass-divider-b flex h-13 shrink-0 items-center justify-between px-4 sm:px-5">
-          <div className="flex items-center gap-2">
+        {/* Header — balanced top/bottom padding matching divider rhythm */}
+        <div className="glass-divider-b flex h-13 sm:h-14 shrink-0 items-center justify-between px-4 sm:px-5">
+          <div className="flex items-center gap-2.5">
             <Sliders size={16} weight="bold" className="text-accent" />
             <h2 className="text-ink text-[15.5px] font-semibold tracking-[-0.015em]">Settings</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink flex size-9 items-center justify-center rounded-full"
+            className="text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink flex size-9 items-center justify-center rounded-full transition-colors duration-150"
             aria-label="Close settings"
           >
             <X size={16} weight="bold" />
           </button>
         </div>
 
-        {/* Tab strip */}
-        <div className="glass-divider-b flex shrink-0 gap-1 overflow-x-auto no-scrollbar px-3 py-2">
+        {/* Tab strip — all 5 tabs fit neatly inside 390px iPhone with equal py-2.5 spacing */}
+        <div className="glass-divider-b flex shrink-0 gap-1 px-2.5 sm:px-3.5 py-2.5">
           {tabs.map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -205,24 +278,23 @@ export function SettingsModal({
                 type="button"
                 onClick={() => setTab(t.id)}
                 className={clsx(
-                  'flex h-9 flex-1 min-w-[78px] items-center justify-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition-colors',
+                  'flex h-9 min-w-0 flex-1 items-center justify-center gap-1 sm:gap-1.5 rounded-full px-1.5 sm:px-3 text-[11.5px] sm:text-[12.5px] font-medium transition-colors duration-150',
                   active
-                    ? 'bg-accent/18 text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_30%,transparent)]'
+                    ? 'bg-accent/18 text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_32%,transparent)]'
                     : 'text-ink-dull hover:bg-white/[0.06] light:hover:bg-black/[0.04] hover:text-ink',
                 )}
               >
-                <Icon size={14} weight={active ? 'fill' : 'bold'} className={active ? 'text-accent' : ''} />
-                <span>{t.label}</span>
+                <Icon size={13} weight={active ? 'fill' : 'bold'} className={clsx('shrink-0 hidden sm:inline', active ? 'text-accent' : '')} />
+                <span className="truncate">{t.label}</span>
               </button>
             );
           })}
         </div>
 
         {/* Content */}
-        <div className="no-scrollbar flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+        <div className="no-scrollbar scroll-smooth-touch flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-5">
           {tab === 'general' && (
             <>
-              {/* Device Name */}
               <section className="space-y-2">
                 <div className="text-ink-faint text-[10.5px] font-semibold uppercase tracking-[0.07em]">
                   Device Name
@@ -240,17 +312,16 @@ export function SettingsModal({
                       await onSaveSettings({ ...settings, deviceName: deviceDraft.trim() || null });
                       onToast('Device name saved');
                     }}
-                    className="bg-accent hover:bg-accent-deep h-11 sm:h-9 rounded-xl px-4 text-xs font-semibold text-white transition-transform active:scale-95"
+                    className="bg-accent hover:bg-accent-deep h-11 sm:h-9 rounded-xl px-4 text-xs font-semibold text-white active:scale-95"
                   >
                     Save
                   </button>
                 </div>
                 <p className="text-ink-faint text-[11.5px]">
-                  Overrides Docker container IDs like <span className="font-mono">{system?.hostname || 'server'}</span>.
+                  Overrides container hostnames like <span className="font-mono">{system?.hostname || 'server'}</span>.
                 </p>
               </section>
 
-              {/* Drives */}
               <section className="space-y-2.5">
                 <div className="text-ink-faint text-[10.5px] font-semibold uppercase tracking-[0.07em]">
                   Drives & External Links
@@ -262,14 +333,14 @@ export function SettingsModal({
                     return (
                       <div
                         key={d.id}
-                        className="rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] p-3.5 space-y-2.5"
+                        className="rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] p-3.5 space-y-2.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="text-ink truncate text-[13.5px] font-semibold">
-                              {getDriveAlias(d, settings)}
+                            <div className="text-ink flex items-center gap-2 truncate text-[13.5px] font-semibold">
+                              <span className="truncate">{getDriveAlias(d, settings)}</span>
                               {d.isCloud && (
-                                <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-medium text-accent">
+                                <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-medium text-accent">
                                   Cloud
                                 </span>
                               )}
@@ -282,12 +353,11 @@ export function SettingsModal({
                             type="button"
                             onClick={() => toggleHideDrive(d)}
                             className={clsx(
-                              'flex h-9 items-center gap-1.5 rounded-full px-3 text-[11.5px] font-medium transition-colors',
+                              'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[11.5px] font-medium transition-colors duration-150',
                               hidden
                                 ? 'bg-amber-500/15 text-amber-400'
                                 : 'bg-white/[0.06] light:bg-black/[0.05] text-ink-dull hover:text-ink',
                             )}
-                            title={hidden ? 'Show drive' : 'Hide drive'}
                           >
                             {hidden ? <EyeSlash size={14} weight="bold" /> : <Eye size={14} weight="bold" />}
                             <span>{hidden ? 'Hidden' : 'Visible'}</span>
@@ -299,15 +369,15 @@ export function SettingsModal({
                             value={aliases[key] ?? ''}
                             onChange={(e) => setAliases((prev) => ({ ...prev, [key]: e.target.value }))}
                             placeholder={`Rename (${d.isCloud ? 'Google Drive' : d.label})`}
-                            className="h-10 sm:h-8.5 rounded-xl border border-white/[0.08] light:border-black/[0.08] bg-white/[0.04] light:bg-white/60 px-3 text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-accent"
+                            className="h-10 sm:h-9 rounded-xl border border-white/[0.08] light:border-black/[0.08] bg-white/[0.04] light:bg-white/70 px-3 text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-accent"
                           />
                           <div className="relative flex items-center">
                             <LinkIcon size={13} className="text-ink-faint absolute left-2.5 pointer-events-none" />
                             <input
                               value={links[key] ?? ''}
                               onChange={(e) => setLinks((prev) => ({ ...prev, [key]: e.target.value }))}
-                              placeholder={d.isCloud ? 'https://drive.google.com' : 'Optional web link'}
-                              className="h-10 sm:h-8.5 w-full rounded-xl border border-white/[0.08] light:border-black/[0.08] bg-white/[0.04] light:bg-white/60 pl-7.5 pr-3 text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-accent"
+                              placeholder={getDefaultCloudWebUrl(d) ?? 'Optional web link'}
+                              className="h-10 sm:h-9 w-full rounded-xl border border-white/[0.08] light:border-black/[0.08] bg-white/[0.04] light:bg-white/70 pl-7.5 pr-3 text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-accent"
                             />
                           </div>
                         </div>
@@ -332,6 +402,219 @@ export function SettingsModal({
             </>
           )}
 
+          {tab === 'cloud' && (
+            <>
+              {/* Detected cloud mounts status */}
+              {cloudDrives.length > 0 && (
+                <section className="space-y-2.5">
+                  <div className="text-ink-faint text-[10.5px] font-semibold uppercase tracking-[0.07em]">
+                    Detected Cloud Mounts
+                  </div>
+                  <div className="space-y-2">
+                    {cloudDrives.map((d) => {
+                      const mounted = d.isMounted !== false;
+                      const url = getDriveLink(d, settings) ?? getDefaultCloudWebUrl(d);
+                      const cmd = `rclone mount gdrive: ${d.mountPoint} --daemon --vfs-cache-mode writes --allow-other`;
+                      return (
+                        <div
+                          key={d.id}
+                          className="rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] p-3.5 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-ink truncate text-[13.5px] font-semibold">
+                                  {getDriveAlias(d, settings)}
+                                </span>
+                                <span
+                                  className={clsx(
+                                    'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium',
+                                    mounted
+                                      ? 'bg-emerald-500/15 text-emerald-400'
+                                      : 'bg-amber-500/15 text-amber-400',
+                                  )}
+                                >
+                                  {mounted ? 'Mounted' : 'Not mounted'}
+                                </span>
+                              </div>
+                              <div className="text-ink-faint truncate font-mono text-[10.5px]">
+                                {d.mountPoint}
+                              </div>
+                            </div>
+                            {url && (
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-white/[0.07] light:bg-black/[0.06] px-3 text-[11.5px] font-medium text-ink hover:bg-white/[0.12]"
+                              >
+                                Open <ArrowSquareOut size={12} weight="bold" />
+                              </a>
+                            )}
+                          </div>
+
+                          {!mounted && (
+                            <div className="space-y-1.5">
+                              <p className="text-ink-faint text-[11.5px]">
+                                This folder is empty because no active rclone FUSE mount is attached. Run this on your server host:
+                              </p>
+                              <div className="flex items-center gap-2 rounded-xl bg-black/35 light:bg-slate-900/5 px-3 py-2">
+                                <code className="text-ink min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[10.5px] no-scrollbar">
+                                  {cmd}
+                                </code>
+                                <button
+                                  type="button"
+                                  onClick={() => copyCommand(d.id, cmd)}
+                                  className="text-accent shrink-0 flex items-center gap-1 text-[11px] font-semibold"
+                                >
+                                  {copiedCmd === d.id ? <Check size={13} weight="bold" /> : <Copy size={13} weight="bold" />}
+                                  {copiedCmd === d.id ? 'Copied' : 'Copy'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {/* Add another cloud service */}
+              <section className="space-y-2.5">
+                <div className="text-ink-faint text-[10.5px] font-semibold uppercase tracking-[0.07em]">
+                  Add Cloud Connection
+                </div>
+                <div className="rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] p-3.5 space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      value={cProvider}
+                      onChange={(e) => {
+                        const p = e.target.value as CloudProvider;
+                        setCProvider(p);
+                        const meta = CLOUD_PROVIDERS.find((x) => x.id === p);
+                        if (meta) {
+                          setCUrl(meta.defaultUrl);
+                          setCRemote(meta.rcloneHint);
+                        }
+                      }}
+                      className="h-10 sm:h-9 rounded-xl border border-white/[0.08] light:border-black/[0.08] bg-[#1a1c24] light:bg-white px-3 text-base sm:text-xs text-ink outline-none"
+                    >
+                      {CLOUD_PROVIDERS.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      value={cName}
+                      onChange={(e) => setCName(e.target.value)}
+                      placeholder="Display name (e.g. Work OneDrive)"
+                      className="h-10 sm:h-9 rounded-xl border border-white/[0.08] light:border-black/[0.08] bg-white/[0.04] light:bg-white/70 px-3 text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-accent"
+                    />
+                  </div>
+                  <input
+                    value={cUrl}
+                    onChange={(e) => setCUrl(e.target.value)}
+                    placeholder="Web URL (https://...)"
+                    className="h-10 sm:h-9 w-full rounded-xl border border-white/[0.08] light:border-black/[0.08] bg-white/[0.04] light:bg-white/70 px-3 text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-accent"
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      value={cRemote}
+                      onChange={(e) => setCRemote(e.target.value)}
+                      placeholder="rclone remote (e.g. onedrive:)"
+                      className="h-10 sm:h-9 rounded-xl border border-white/[0.08] light:border-black/[0.08] bg-white/[0.04] light:bg-white/70 px-3 font-mono text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-accent"
+                    />
+                    <input
+                      value={cMount}
+                      onChange={(e) => setCMount(e.target.value)}
+                      placeholder="Optional mount (/mnt/onedrive)"
+                      className="h-10 sm:h-9 rounded-xl border border-white/[0.08] light:border-black/[0.08] bg-white/[0.04] light:bg-white/70 px-3 font-mono text-base sm:text-xs text-ink placeholder:text-ink-faint outline-none focus:border-accent"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => copyCommand('composer', sampleCmd)}
+                      className="text-ink-dull hover:text-ink flex items-center gap-1 text-[11.5px] font-medium"
+                    >
+                      {copiedCmd === 'composer' ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                      Copy rclone mount command
+                    </button>
+                    <button
+                      type="button"
+                      onClick={addCloudConnection}
+                      className="bg-accent hover:bg-accent-deep flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold text-white active:scale-95"
+                    >
+                      <Plus size={14} weight="bold" /> Save Connection
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Saved Cloud Connections */}
+              {cloudConns.length > 0 && (
+                <section className="space-y-2">
+                  <div className="text-ink-faint text-[10.5px] font-semibold uppercase tracking-[0.07em]">
+                    Saved Connections
+                  </div>
+                  <div className="space-y-2">
+                    {cloudConns.map((c) => {
+                      const matchedDrive = c.mountPath
+                        ? drives.find((d) => normDriveKey(d.mountPoint) === normDriveKey(c.mountPath!))
+                        : undefined;
+                      const status = matchedDrive
+                        ? matchedDrive.isMounted !== false
+                          ? 'Mounted'
+                          : 'Unlinked'
+                        : 'Web link';
+                      return (
+                        <div
+                          key={c.id}
+                          className="flex items-center justify-between gap-2 rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-ink truncate text-[13px] font-semibold">{c.name}</span>
+                              <span className="rounded-full bg-white/[0.08] light:bg-black/[0.06] px-2 py-0.5 text-[10px] text-ink-dull">
+                                {status}
+                              </span>
+                            </div>
+                            <div className="text-ink-faint truncate text-[11px]">
+                              {c.webUrl || c.mountPath || c.rcloneRemote}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {c.webUrl && (
+                              <a
+                                href={c.webUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-ink-dull hover:text-accent flex size-8 items-center justify-center rounded-full"
+                                aria-label={`Open ${c.name}`}
+                              >
+                                <ArrowSquareOut size={15} weight="bold" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => removeCloudConnection(c.id)}
+                              className="text-ink-faint hover:text-rose-400 flex size-8 items-center justify-center rounded-full"
+                              aria-label={`Remove ${c.name}`}
+                            >
+                              <Trash size={14} weight="bold" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+
           {tab === 'appearance' && (
             <>
               <section className="space-y-2.5">
@@ -345,10 +628,10 @@ export function SettingsModal({
                       type="button"
                       onClick={() => onChangeTheme(t.id)}
                       className={clsx(
-                        'flex h-11 sm:h-10 items-center gap-2.5 rounded-2xl px-3 text-left text-[13px] font-medium transition-colors',
+                        'flex h-11 sm:h-10 items-center gap-2.5 rounded-2xl px-3 text-left text-[13px] font-medium transition-colors duration-150',
                         theme === t.id
                           ? 'bg-accent/18 text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_35%,transparent)]'
-                          : 'border border-white/[0.07] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] text-ink-dull hover:text-ink',
+                          : 'border border-white/[0.07] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] text-ink-dull hover:text-ink',
                       )}
                     >
                       <span
@@ -365,14 +648,14 @@ export function SettingsModal({
                 <div className="text-ink-faint text-[10.5px] font-semibold uppercase tracking-[0.07em]">
                   Grid Density
                 </div>
-                <div className="grid grid-cols-3 gap-1.5 rounded-full border border-white/[0.08] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] p-1">
+                <div className="grid grid-cols-3 gap-1.5 rounded-full border border-white/[0.08] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] p-1">
                   {(['compact', 'comfortable', 'large'] as const).map((density) => (
                     <button
                       key={density}
                       type="button"
                       onClick={() => update({ gridDensity: density })}
                       className={clsx(
-                        'h-9 sm:h-8 rounded-full text-xs font-medium capitalize transition-colors',
+                        'h-9 sm:h-8 rounded-full text-xs font-medium capitalize transition-colors duration-150',
                         (settings.gridDensity ?? 'comfortable') === density
                           ? 'bg-accent text-white'
                           : 'text-ink-dull hover:text-ink',
@@ -427,7 +710,7 @@ export function SettingsModal({
                 </div>
               </section>
 
-              <section className="flex items-center justify-between rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] px-4 py-3">
+              <section className="flex items-center justify-between rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] px-4 py-3">
                 <div>
                   <div className="text-ink text-[13.5px] font-medium">Show file extensions</div>
                   <div className="text-ink-faint text-[11.5px]">Display .mkv, .epub, .jpg after names</div>
@@ -436,14 +719,14 @@ export function SettingsModal({
                   type="button"
                   onClick={() => update({ showExtensions: !(settings.showExtensions ?? true) })}
                   className={clsx(
-                    'h-7 w-12 rounded-full p-0.5 transition-colors',
+                    'h-7 w-12 rounded-full p-0.5 transition-colors duration-150',
                     (settings.showExtensions ?? true) ? 'bg-accent' : 'bg-white/15 light:bg-black/15',
                   )}
                   aria-label="Toggle file extensions"
                 >
                   <div
                     className={clsx(
-                      'size-6 rounded-full bg-white shadow transition-transform',
+                      'size-6 rounded-full bg-white shadow transition-transform duration-150',
                       (settings.showExtensions ?? true) ? 'translate-x-5' : 'translate-x-0',
                     )}
                   />
@@ -459,7 +742,7 @@ export function SettingsModal({
                   Media Folders
                 </div>
                 <p className="text-ink-faint text-[11.5px]">
-                  Restrict the <strong>Media</strong> tab to specific folders (e.g. Movies, Photos). Leave empty to scan all local drives.
+                  Restrict the <strong>Media</strong> tab to specific folders. Leave empty to scan all local drives.
                 </p>
                 <div className="flex gap-2">
                   <input
@@ -477,7 +760,6 @@ export function SettingsModal({
                   </button>
                 </div>
 
-                {/* Quick-pick from existing drive quickFolders */}
                 {drives.some((d) => !d.isCloud && d.quickFolders.length > 0) && (
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {drives
@@ -509,7 +791,7 @@ export function SettingsModal({
                     {settings.mediaRoots.map((r) => (
                       <div
                         key={r}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] px-3 py-2"
+                        className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] px-3 py-2"
                       >
                         <span className="text-ink truncate font-mono text-xs">{r}</span>
                         <button
@@ -526,7 +808,7 @@ export function SettingsModal({
                 )}
               </section>
 
-              <section className="flex items-center justify-between rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] px-4 py-3">
+              <section className="flex items-center justify-between rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] px-4 py-3">
                 <div>
                   <div className="text-ink text-[13.5px] font-medium">Autoplay videos</div>
                   <div className="text-ink-faint text-[11.5px]">Off keeps videos paused on their poster</div>
@@ -535,14 +817,14 @@ export function SettingsModal({
                   type="button"
                   onClick={() => update({ autoplayVideo: !(settings.autoplayVideo ?? false) })}
                   className={clsx(
-                    'h-7 w-12 rounded-full p-0.5 transition-colors',
+                    'h-7 w-12 rounded-full p-0.5 transition-colors duration-150',
                     settings.autoplayVideo ? 'bg-accent' : 'bg-white/15 light:bg-black/15',
                   )}
                   aria-label="Toggle autoplay video"
                 >
                   <div
                     className={clsx(
-                      'size-6 rounded-full bg-white shadow transition-transform',
+                      'size-6 rounded-full bg-white shadow transition-transform duration-150',
                       settings.autoplayVideo ? 'translate-x-5' : 'translate-x-0',
                     )}
                   />
@@ -568,7 +850,7 @@ export function SettingsModal({
 
           {tab === 'system' && (
             <>
-              <section className="rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] p-4 space-y-2.5 text-xs">
+              <section className="rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] p-4 space-y-2.5 text-xs">
                 <div className="flex justify-between">
                   <span className="text-ink-faint">Server OS</span>
                   <span className="text-ink font-medium">{system ? `${system.osName} (${system.osArch})` : '—'}</span>
@@ -599,7 +881,7 @@ export function SettingsModal({
                 <div className="text-ink-faint text-[10.5px] font-semibold uppercase tracking-[0.07em]">
                   Maintenance
                 </div>
-                <div className="flex items-center justify-between rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] px-4 py-3">
+                <div className="flex items-center justify-between rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] px-4 py-3">
                   <div>
                     <div className="text-ink text-[13.5px] font-medium">Thumbnail Cache</div>
                     <div className="text-ink-faint text-[11.5px] tabular-nums">
@@ -612,14 +894,14 @@ export function SettingsModal({
                     type="button"
                     onClick={handleClearCache}
                     disabled={clearing}
-                    className="flex h-9 items-center gap-1.5 rounded-full bg-white/[0.07] light:bg-black/[0.06] px-3.5 text-xs font-medium text-ink hover:bg-rose-500/20 hover:text-rose-400 transition-colors"
+                    className="flex h-9 items-center gap-1.5 rounded-full bg-white/[0.07] light:bg-black/[0.06] px-3.5 text-xs font-medium text-ink hover:bg-rose-500/20 hover:text-rose-400 transition-colors duration-150"
                   >
                     <Broom size={14} weight="bold" />
                     {clearing ? 'Clearing…' : 'Clear'}
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.04] light:bg-black/[0.03] px-4 py-3">
+                <div className="flex items-center justify-between rounded-2xl border border-white/[0.08] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] px-4 py-3">
                   <div>
                     <div className="text-ink text-[13.5px] font-medium">Recent History</div>
                     <div className="text-ink-faint text-[11.5px]">Clear recently visited files and folders</div>
@@ -630,7 +912,7 @@ export function SettingsModal({
                       await onClearRecents();
                       onToast('History cleared');
                     }}
-                    className="flex h-9 items-center gap-1.5 rounded-full bg-white/[0.07] light:bg-black/[0.06] px-3.5 text-xs font-medium text-ink hover:bg-rose-500/20 hover:text-rose-400 transition-colors"
+                    className="flex h-9 items-center gap-1.5 rounded-full bg-white/[0.07] light:bg-black/[0.06] px-3.5 text-xs font-medium text-ink hover:bg-rose-500/20 hover:text-rose-400 transition-colors duration-150"
                   >
                     <Trash size={14} weight="bold" />
                     Clear

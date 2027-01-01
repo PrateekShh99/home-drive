@@ -44,7 +44,7 @@ export function TextPromptModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/60 backdrop-blur-md" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/62" onClick={onClose}>
       <form
         onSubmit={handle}
         onClick={(e) => e.stopPropagation()}
@@ -105,7 +105,7 @@ export function ConfirmDeleteModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/60 backdrop-blur-md" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/62" onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
         className="glass-panel relative z-10 w-full max-w-sm space-y-4 rounded-[24px] border border-rose-500/30 p-5 animate-sd-sheet"
@@ -191,7 +191,7 @@ export function TransferModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:px-4 bg-black/60 backdrop-blur-md" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:px-4 bg-black/62" onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
         className="glass-panel relative z-10 flex w-full sm:max-w-md max-h-[82dvh] flex-col overflow-hidden rounded-t-[26px] sm:rounded-[24px] animate-sd-sheet safe-pb"

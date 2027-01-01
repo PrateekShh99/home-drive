@@ -376,7 +376,7 @@ pub fn spawn_ffmpeg_stream(
         .unwrap_or(true);
 
     let copy_video = quality == "source" && probe.video_browser_safe;
-    let copy_audio = quality == "source" && selected_audio_safe;
+    let copy_audio = quality == "source" && selected_audio_safe && quality != "compat";
 
     let mode_label = match (copy_video, copy_audio) {
         (true, true) => "remux",
@@ -418,11 +418,17 @@ pub fn spawn_ffmpeg_stream(
             .arg("-profile:v")
             .arg("high")
             .arg("-level")
-            .arg("4.1");
+            .arg("4.1")
+            .arg("-g")
+            .arg("48")
+            .arg("-keyint_min")
+            .arg("48")
+            .arg("-sc_threshold")
+            .arg("0");
 
         let scale_filter = match quality {
             "1080p" => Some("scale='min(1920,iw)':-2"),
-            "720p" => Some("scale='min(1280,iw)':-2"),
+            "720p" | "compat" => Some("scale='min(1280,iw)':-2"),
             "480p" => Some("scale='min(854,iw)':-2"),
             _ => None,
         };
@@ -468,6 +474,7 @@ pub fn spawn_ffmpeg_stream(
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "video/mp4")
+        .header(header::ACCEPT_RANGES, "none")
         .header(header::CACHE_CONTROL, "no-store")
         .header("x-stream-mode", mode_label)
         .body(Body::from_stream(stream))

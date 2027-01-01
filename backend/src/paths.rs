@@ -213,6 +213,40 @@ pub fn is_cloud_mount(mount_point: &str, fs_type: &str, no_thumb_roots: &[PathBu
     no_thumb_roots.iter().any(|r| path_is_within(p, r))
 }
 
+/// Checks whether a cloud mount directory actually has a live FUSE/network mount (Linux) or non-empty contents.
+fn is_cloud_path_mounted(mount_point: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(mounts) = std::fs::read_to_string("/proc/mounts") {
+            let target = normalize_key(mount_point);
+            for line in mounts.lines() {
+                let mut cols = line.split_whitespace();
+                let _dev = cols.next();
+                let Some(mp) = cols.next() else { continue };
+                let fs = cols.next().unwrap_or("");
+                let unescaped = mp.replace("\\040", " ").replace("\\011", "\t");
+                if normalize_key(Path::new(&unescaped)) == target {
+                    let fs_l = fs.to_lowercase();
+                    if fs_l.contains("fuse")
+                        || fs_l.contains("rclone")
+                        || fs_l.contains("s3fs")
+                        || fs_l.contains("sshfs")
+                        || fs_l.contains("davfs")
+                        || fs_l.contains("cifs")
+                        || fs_l.contains("nfs")
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    // Also treat non-empty directory as mounted (covers bind mounts from host rclone mounts)
+    std::fs::read_dir(mount_point)
+        .map(|mut rd| rd.next().is_some())
+        .unwrap_or(false)
+}
+
 pub fn list_drives(allowed_roots: &[PathBuf], no_thumb_roots: &[PathBuf]) -> Vec<DriveInfo> {
     let disks = Disks::new_with_refreshed_list();
     let mut drives = Vec::new();
@@ -260,6 +294,7 @@ pub fn list_drives(allowed_roots: &[PathBuf], no_thumb_roots: &[PathBuf]) -> Vec
                 used_bytes: total.saturating_sub(avail),
                 is_removable: removable,
                 is_cloud,
+                is_mounted: if is_cloud { is_cloud_path_mounted(root) } else { true },
                 thumbnails_enabled: !is_cloud,
                 // Never hit remote FUSE/rclone APIs just to render landing-page chips
                 quick_folders: if is_cloud { Vec::new() } else { read_quick_folders(root) },
@@ -320,6 +355,7 @@ pub fn list_drives(allowed_roots: &[PathBuf], no_thumb_roots: &[PathBuf]) -> Vec
             used_bytes: total.saturating_sub(avail),
             is_removable: disk.is_removable(),
             is_cloud,
+            is_mounted: if is_cloud { is_cloud_path_mounted(mp) } else { true },
             thumbnails_enabled: !is_cloud,
             quick_folders: if is_cloud { Vec::new() } else { read_quick_folders(mp) },
         });

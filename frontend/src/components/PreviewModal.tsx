@@ -19,13 +19,15 @@ import clsx from 'clsx';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { formatBytes } from '../lib/format';
-import type { AppSettings, ArchiveEntry, EntryInfo, TextPreviewResponse } from '../lib/types';
+import { getEntryDisplayName } from '../lib/settings';
+import type { AppSettings, ArchiveEntry, DriveInfo, EntryInfo, TextPreviewResponse } from '../lib/types';
 import { FileIcon } from './FileIcon';
 import { VideoPlayer } from './VideoPlayer';
 
 interface PreviewModalProps {
   entry: EntryInfo | null;
   siblings: EntryInfo[];
+  drives?: DriveInfo[];
   thumbnailsEnabled?: boolean;
   settings?: AppSettings;
   onClose: () => void;
@@ -275,6 +277,7 @@ function parseCsvRows(raw: string): string[][] {
 export function PreviewModal({
   entry,
   siblings,
+  drives = [],
   thumbnailsEnabled = true,
   settings,
   onClose,
@@ -518,10 +521,12 @@ export function PreviewModal({
 
   if (!active) return null;
 
+  const displayName = settings ? getEntryDisplayName(active.path, active.name, drives, settings) : active.name;
+
   return (
     <div
       className={clsx(
-        'preview-backdrop fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 px-2.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-5 bg-black/75 light:bg-slate-900/35 backdrop-blur-xl',
+        'preview-backdrop fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 px-2.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-5 bg-black/84 light:bg-slate-900/45',
         shown ? 'opacity-100' : 'opacity-0 pointer-events-none',
       )}
       onClick={onClose}
@@ -538,7 +543,7 @@ export function PreviewModal({
           <FileIcon kind={active.kind} extension={active.extension} size={22} />
           <div className="min-w-0">
             <div className="text-ink truncate text-[13.5px] font-semibold tracking-[-0.01em] leading-tight">
-              {active.name}
+              {displayName}
             </div>
             <div className="text-ink-faint text-[11px] tabular-nums leading-tight">
               {formatBytes(active.sizeBytes)}

@@ -11,7 +11,7 @@ import { formatBytes } from '../lib/format';
 import { getFolderColorFilter } from '../lib/folderColors';
 import { getSystemIcon, sdIcons } from '../lib/sdIcons';
 import { getDriveAlias, isDriveHidden } from '../lib/settings';
-import { SD_THEMES, type SdTheme, useIsDarkTheme } from '../lib/theme';
+import { useIsDarkTheme } from '../lib/theme';
 import type { AppSettings, DriveInfo, PinItem, SystemInfo, TabRoute } from '../lib/types';
 
 interface SidebarProps {
@@ -21,7 +21,6 @@ interface SidebarProps {
   folderColors?: Record<string, string>;
   settings: AppSettings;
   activeRoute: TabRoute;
-  theme: SdTheme;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onNavigate: (route: TabRoute) => void;
@@ -52,7 +51,6 @@ export function Sidebar({
   folderColors,
   settings,
   activeRoute,
-  theme,
   mobileOpen,
   onCloseMobile,
   onNavigate,
@@ -95,7 +93,7 @@ export function Sidebar({
 
   const rowClass = (active: boolean) =>
     clsx(
-      'group flex h-11 md:h-9 w-full min-w-0 items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] font-medium outline-none transition-all',
+      'group flex h-11 md:h-9 w-full min-w-0 items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] font-medium outline-none transition-colors duration-150',
       active
         ? 'bg-accent/16 text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_26%,transparent)]'
         : 'text-ink-dull hover:bg-white/[0.06] light:hover:bg-black/[0.04] hover:text-ink',
@@ -105,17 +103,16 @@ export function Sidebar({
     'text-ink-faint px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.07em]';
 
   const deviceName = settings.deviceName?.trim() || system?.hostname || 'Home Server';
-  const currentThemeMeta = SD_THEMES.find((t) => t.id === theme) ?? SD_THEMES[0];
   const visibleDrives = drives.filter((d) => !isDriveHidden(d, settings));
 
   const navBody = (
     <div className="glass-panel flex h-full flex-col overflow-hidden rounded-[24px] select-none">
-      {/* Header height (56px) matches AddressBar & Inspector; inner rail (px-2.5 + px-2.5 = 20px) matches nav rows */}
-      <div className="glass-divider-b flex h-14 shrink-0 items-center gap-1.5 px-2.5 safe-pt">
+      {/* Header — strictly symmetric height & vertical centering */}
+      <div className="glass-divider-b flex h-14 shrink-0 items-center gap-1.5 px-2.5">
         <button
           onClick={() => go({ type: 'home' })}
-          className="flex h-10 md:h-9 min-w-0 flex-1 items-center gap-2.5 rounded-full px-2.5 text-left transition-colors hover:bg-white/[0.05] light:hover:bg-black/[0.04]"
-          title={`${deviceName} — Online`}
+          className="flex h-10 md:h-9 min-w-0 flex-1 items-center gap-2.5 rounded-full px-2.5 text-left transition-colors duration-150 hover:bg-white/[0.05] light:hover:bg-black/[0.04]"
+          title={deviceName}
         >
           <img
             src={getSystemIcon(system?.isWindows ?? true, dark)}
@@ -126,7 +123,6 @@ export function Sidebar({
           <span className="text-ink min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-[-0.015em]">
             {deviceName}
           </span>
-          <span className="hidden md:inline-block size-2 shrink-0 rounded-full bg-[#34d399] shadow-[0_0_0_3px_rgba(52,211,153,0.18)]" />
         </button>
 
         <button
@@ -139,7 +135,7 @@ export function Sidebar({
       </div>
 
       {/* Navigation Sections */}
-      <nav aria-label="Sidebar" className="no-scrollbar flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-2.5 py-3.5">
+      <nav aria-label="Sidebar" className="no-scrollbar scroll-smooth-touch flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-2.5 py-3.5">
         <section className="space-y-0.5">
           <button onClick={() => go({ type: 'home' })} className={rowClass(activeRoute.type === 'home')}>
             <House
@@ -189,7 +185,7 @@ export function Sidebar({
                   />
                   <span className="flex-1 truncate">{alias}</span>
                   <span className="text-ink-faint text-[11px] font-normal tabular-nums">
-                    {formatBytes(d.availableBytes, 0)}
+                    {d.isCloud && d.isMounted === false ? 'Unlinked' : formatBytes(d.availableBytes, 0)}
                   </span>
                 </button>
               );
@@ -212,7 +208,7 @@ export function Sidebar({
                   <div
                     key={p.path}
                     className={clsx(
-                      'group flex h-11 md:h-9 items-center rounded-xl pr-1 transition-all',
+                      'group flex h-11 md:h-9 items-center rounded-xl pr-1 transition-colors duration-150',
                       active
                         ? 'bg-accent/16 text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_26%,transparent)]'
                         : 'text-ink-dull hover:bg-white/[0.06] light:hover:bg-black/[0.04] hover:text-ink',
@@ -248,26 +244,19 @@ export function Sidebar({
         </section>
       </nav>
 
-      {/* Full-row clickable Settings button locked to the 20px icon rail */}
-      <div className="glass-divider-t flex h-13 md:h-12 shrink-0 items-center px-2.5 safe-pb">
+      {/* Clean symmetric Settings footer (no redundant theme badge, balanced top/bottom padding) */}
+      <div className="glass-divider-t flex h-12 shrink-0 items-center px-2.5">
         <button
           type="button"
           onClick={() => {
             onCloseMobile();
             onOpenSettings();
           }}
-          className="text-ink-dull hover:bg-white/[0.06] light:hover:bg-black/[0.04] hover:text-ink flex h-10 md:h-8 w-full items-center gap-2.5 rounded-full px-2.5 text-left text-[13px] font-medium transition-colors"
+          className="text-ink-dull hover:bg-white/[0.06] light:hover:bg-black/[0.04] hover:text-ink flex h-9 md:h-8 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] font-medium transition-colors duration-150"
           aria-label="Open settings"
         >
           <Sliders size={15} weight="bold" className="opacity-75" />
           <span className="flex-1 truncate">Settings</span>
-          <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-normal text-ink-faint">
-            <span>{currentThemeMeta.label.replace(/^Spacedrive\s+/i, '')}</span>
-            <span
-              className="size-2.5 rounded-full border border-white/25 light:border-black/15"
-              style={{ backgroundColor: currentThemeMeta.swatch }}
-            />
-          </span>
         </button>
       </div>
     </div>
@@ -280,8 +269,14 @@ export function Sidebar({
       </aside>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex p-2.5 md:hidden">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onCloseMobile} />
+        <div
+          className="fixed inset-0 z-50 flex md:hidden px-2.5"
+          style={{
+            paddingTop: 'max(0.625rem, env(safe-area-inset-top))',
+            paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom))',
+          }}
+        >
+          <div className="absolute inset-0 bg-black/50" onClick={onCloseMobile} />
           <aside className="relative z-10 h-full w-[82vw] max-w-[300px]">
             {navBody}
           </aside>

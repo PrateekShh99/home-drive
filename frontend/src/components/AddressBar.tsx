@@ -101,7 +101,7 @@ export function AddressBar({
 
   const iconBtn = (enabled = true) =>
     clsx(
-      'flex size-10 sm:size-9 shrink-0 items-center justify-center rounded-full transition-all',
+      'flex size-10 sm:size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150',
       enabled
         ? 'text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink active:scale-95'
         : 'text-ink-faint/35 cursor-not-allowed',
@@ -118,7 +118,7 @@ export function AddressBar({
         : pageTitle || 'Files';
 
   return (
-    <header className="glass-divider-b flex h-14 shrink-0 items-center gap-1 sm:gap-2 px-2 sm:px-4 safe-pt">
+    <header className="glass-divider-b flex shrink-0 items-center gap-1 sm:gap-2 px-2 sm:px-4 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] md:h-14 md:pt-0">
       <button onClick={onOpenMobileMenu} className={clsx(iconBtn(), 'md:hidden')} aria-label="Open menu">
         <List size={19} weight="bold" />
       </button>

@@ -25,11 +25,14 @@ import { api } from '../lib/api';
 import { FOLDER_COLORS, getFolderColorFilter, getFolderColorId } from '../lib/folderColors';
 import { formatBytes, formatFullDate } from '../lib/format';
 import { supportsThumbnail } from '../lib/sdIcons';
-import type { EntryInfo, HashResponse, RichMetadata } from '../lib/types';
+import { getEntryDisplayName } from '../lib/settings';
+import type { AppSettings, DriveInfo, EntryInfo, HashResponse, RichMetadata } from '../lib/types';
 import { FileIcon } from './FileIcon';
 
 interface InspectorPanelProps {
   entry: EntryInfo | null;
+  drives?: DriveInfo[];
+  settings?: AppSettings;
   thumbnailsEnabled?: boolean;
   folderColors?: Record<string, string>;
   mobileOpen: boolean;
@@ -48,6 +51,8 @@ interface InspectorPanelProps {
 
 export function InspectorPanel({
   entry,
+  drives = [],
+  settings,
   thumbnailsEnabled = true,
   folderColors,
   mobileOpen,
@@ -257,7 +262,7 @@ export function InspectorPanel({
                       <FileIcon kind="video" extension={entry.extension} size={92} />
                     </div>
                   )}
-                  <span className="absolute flex size-12 sm:size-11 items-center justify-center rounded-full bg-black/55 text-white shadow-lg ring-1 ring-white/20 backdrop-blur-md transition-transform group-hover:scale-110">
+                  <span className="absolute flex size-12 sm:size-11 items-center justify-center rounded-full bg-black/68 text-white shadow-lg ring-1 ring-white/20 transition-transform group-hover:scale-110">
                     <Play size={19} weight="fill" className="translate-x-[1px]" />
                   </span>
                 </div>
@@ -311,7 +316,9 @@ export function InspectorPanel({
               <h4 className="text-ink break-words text-[14.5px] font-semibold tracking-[-0.01em] leading-snug">
                 {meta?.title && (meta.category === 'ebook' || meta.category === 'audio')
                   ? meta.title
-                  : entry.name}
+                  : settings
+                    ? getEntryDisplayName(entry.path, entry.name, drives, settings)
+                    : entry.name}
               </h4>
               <p className="text-ink-faint text-xs">
                 {meta?.author && (meta.category === 'ebook' || meta.category === 'audio')
@@ -519,7 +526,7 @@ export function InspectorPanel({
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex flex-col justify-end p-2.5 lg:hidden safe-pb">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+          <div className="absolute inset-0 bg-black/55" onClick={onClose} />
           <div
             className={clsx(
               'relative z-10 flex max-h-[84dvh] flex-col',
