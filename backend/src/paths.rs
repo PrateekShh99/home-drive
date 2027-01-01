@@ -115,6 +115,77 @@ pub fn parse_allowed_roots() -> Vec<PathBuf> {
         .collect()
 }
 
+pub fn parse_auto_roots() -> Vec<PathBuf> {
+    let Ok(val) = std::env::var("HOMEDRIVE_AUTO_ROOTS") else {
+        return Vec::new();
+    };
+    val.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| clean_path(Path::new(s)))
+        .collect()
+}
+
+/// Discovers live mounted subdirectories under HOMEDRIVE_AUTO_ROOTS (e.g. CasaOS devmon USB mounts in /media/devmon).
+#[cfg(target_os = "linux")]
+pub fn discover_auto_mounts() -> Vec<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let parents = parse_auto_roots();
+    if parents.is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    for parent in parents {
+        let Ok(parent_meta) = std::fs::metadata(&parent) else {
+            continue;
+        };
+        let parent_dev = parent_meta.dev();
+        let Ok(rd) = std::fs::read_dir(&parent) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
+            // Only treat genuine mountpoints (different st_dev than parent) as drives — never empty leftover dirs
+            if meta.is_dir() && meta.dev() != parent_dev {
+                let key = normalize_key(&path);
+                if seen.insert(key) {
+                    found.push(path);
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| a.to_string_lossy().to_lowercase().cmp(&b.to_string_lossy().to_lowercase()));
+    found
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn discover_auto_mounts() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+pub fn effective_roots(allowed_roots: &[PathBuf]) -> Vec<PathBuf> {
+    if allowed_roots.is_empty() {
+        return Vec::new();
+    }
+    let mut all = allowed_roots.to_vec();
+    let mut seen: std::collections::HashSet<String> = all.iter().map(|p| normalize_key(p)).collect();
+    for m in discover_auto_mounts() {
+        if seen.insert(normalize_key(&m)) {
+            all.push(m);
+        }
+    }
+    all
+}
+
 pub fn resolve_and_validate(raw: &str, allowed_roots: &[PathBuf]) -> Result<PathBuf, (u16, String)> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -145,8 +216,9 @@ pub fn resolve_and_validate(raw: &str, allowed_roots: &[PathBuf]) -> Result<Path
         candidate
     };
 
-    if !allowed_roots.is_empty() {
-        let ok = allowed_roots.iter().any(|root| path_is_within(&resolved, root));
+    let eff_roots = effective_roots(allowed_roots);
+    if !eff_roots.is_empty() {
+        let ok = eff_roots.iter().any(|root| path_is_within(&resolved, root));
         if !ok {
             return Err((403, "Path is outside allowed HOMEDRIVE_ROOTS".into()));
         }
@@ -271,8 +343,13 @@ pub fn list_drives(allowed_roots: &[PathBuf], no_thumb_roots: &[PathBuf]) -> Vec
     let mut drives = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
-    if !allowed_roots.is_empty() {
-        for root in allowed_roots {
+    let eff_roots = effective_roots(allowed_roots);
+    if !eff_roots.is_empty() {
+        let auto_keys: std::collections::HashSet<String> = discover_auto_mounts()
+            .into_iter()
+            .map(|p| normalize_key(&p))
+            .collect();
+        for root in &eff_roots {
             let key = normalize_key(root);
             if !seen.insert(key.clone()) {
                 continue;
@@ -289,9 +366,9 @@ pub fn list_drives(allowed_roots: &[PathBuf], no_thumb_roots: &[PathBuf]) -> Vec
                     kind_label(d.kind()).to_string(),
                     d.total_space(),
                     d.available_space(),
-                    d.is_removable(),
+                    d.is_removable() || auto_keys.contains(&key),
                 ),
-                None => ("".into(), "Mount".into(), 0, 0, false),
+                None => ("".into(), "Mount".into(), 0, 0, auto_keys.contains(&key)),
             };
 
             let mount_str = display_path(root);
@@ -320,7 +397,7 @@ pub fn list_drives(allowed_roots: &[PathBuf], no_thumb_roots: &[PathBuf]) -> Vec
                 quick_folders: if is_cloud {
                     Vec::new()
                 } else {
-                    read_quick_folders(root, allowed_roots)
+                    read_quick_folders(root, &eff_roots)
                 },
             });
         }
@@ -549,15 +626,16 @@ pub fn build_breadcrumbs(path: &Path, drives: &[DriveInfo]) -> Vec<Breadcrumb> {
 }
 
 pub fn parent_path(path: &Path, allowed_roots: &[PathBuf]) -> Option<String> {
-    if !allowed_roots.is_empty()
-        && allowed_roots
+    let eff_roots = effective_roots(allowed_roots);
+    if !eff_roots.is_empty()
+        && eff_roots
             .iter()
             .any(|r| normalize_key(r) == normalize_key(path))
     {
         return None;
     }
     let parent = path.parent()?;
-    if !allowed_roots.is_empty() && !allowed_roots.iter().any(|r| path_is_within(parent, r)) {
+    if !eff_roots.is_empty() && !eff_roots.iter().any(|r| path_is_within(parent, r)) {
         return None;
     }
     let p_str = display_path(parent);

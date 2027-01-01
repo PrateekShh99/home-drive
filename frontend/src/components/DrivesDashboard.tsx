@@ -3,6 +3,7 @@ import { formatBytes, formatRelativeDate, usagePercent } from '../lib/format';
 import { getFolderColorFilter } from '../lib/folderColors';
 import { getCloudIconSrc, getDriveIconSrc } from '../lib/sdIcons';
 import {
+  getCachedCloudFolders,
   getDefaultCloudWebUrl,
   getDriveAlias,
   getDriveLink,
@@ -47,7 +48,7 @@ export function DrivesDashboard({
   const deviceName = settings.deviceName?.trim() || system?.hostname || 'Home Server';
 
   return (
-    <div className="no-scrollbar scroll-smooth-touch h-full overflow-y-auto px-4 sm:px-9 pt-2.5 sm:pt-10 pb-24 md:pb-12">
+    <div className="no-scrollbar scroll-smooth-touch h-full overflow-y-auto px-4 sm:px-9 pt-6 sm:pt-10 pb-24 md:pb-12">
       <div className="mx-auto w-full max-w-[880px] space-y-4 sm:space-y-9">
         {/* Quiet minimal header */}
         <header className="flex flex-col gap-3 sm:gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -193,23 +194,43 @@ export function DrivesDashboard({
                           </div>
                         </div>
 
-                        {drive.quickFolders.length > 0 && (
-                          <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
-                            {drive.quickFolders.slice(0, 4).map((qf) => (
-                              <button
-                                key={qf.path}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onNavigate({ type: 'browse', path: qf.path });
-                                }}
-                                className="shrink-0 rounded-full bg-white/[0.06] light:bg-black/[0.045] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10.5px] sm:text-[11px] font-medium text-ink-dull hover:bg-accent/18 hover:text-ink transition-colors duration-150"
-                              >
-                                {qf.name}
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                        {(() => {
+                          const folders =
+                            drive.quickFolders.length > 0
+                              ? drive.quickFolders
+                              : drive.isCloud && !unmountedCloud
+                                ? getCachedCloudFolders(drive.mountPoint)
+                                : [];
+                          if (folders.length > 0) {
+                            return (
+                              <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+                                {folders.slice(0, 4).map((qf) => (
+                                  <button
+                                    key={qf.path}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onNavigate({ type: 'browse', path: qf.path });
+                                    }}
+                                    className="shrink-0 rounded-full bg-white/[0.06] light:bg-black/[0.045] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10.5px] sm:text-[11px] font-medium text-ink-dull hover:bg-accent/18 hover:text-ink transition-colors duration-150"
+                                  >
+                                    {qf.name}
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          }
+                          if (drive.isCloud && !unmountedCloud) {
+                            return (
+                              <div className="flex items-center gap-1.5">
+                                <span className="shrink-0 rounded-full bg-white/[0.06] light:bg-black/[0.045] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10.5px] sm:text-[11px] font-medium text-ink-dull">
+                                  Open to cache folders
+                                </span>
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
                       </div>
                     )}
                   </div>

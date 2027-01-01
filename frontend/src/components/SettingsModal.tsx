@@ -25,6 +25,7 @@ import { formatBytes } from '../lib/format';
 import { getCloudIconSrc, getDriveIconSrc } from '../lib/sdIcons';
 import {
   CLOUD_PROVIDERS,
+  FOLDER_BLUEPRINTS,
   getDefaultCloudWebUrl,
   getDriveAlias,
   getDriveLink,
@@ -38,6 +39,7 @@ import type {
   CloudConnection,
   CloudProvider,
   DriveInfo,
+  FolderBlueprint,
   SortDir,
   SortField,
   SystemInfo,
@@ -136,6 +138,8 @@ export function SettingsModal({
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [links, setLinks] = useState<Record<string, string>>({});
   const [mediaRootDraft, setMediaRootDraft] = useState('');
+  const [bpPathDraft, setBpPathDraft] = useState('');
+  const [bpTypeDraft, setBpTypeDraft] = useState<FolderBlueprint>('books');
   const [cacheStats, setCacheStats] = useState<CacheStatsResponse | null>(null);
   const [clearing, setClearing] = useState(false);
   const [showAddCloud, setShowAddCloud] = useState(false);
@@ -149,6 +153,10 @@ export function SettingsModal({
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
 
   const wasOpenRef = useRef(false);
+  const [mounted, setMounted] = useState(open);
+  const [shown, setShown] = useState(false);
+  const dragStartY = useRef<number | null>(null);
+  const [dragY, setDragY] = useState(0);
 
   // Initialize tab & drafts ONLY when opening the modal (never reset tab when saving a setting!)
   useEffect(() => {
@@ -171,6 +179,26 @@ export function SettingsModal({
     wasOpenRef.current = open;
   }, [open, initialTab, settings, drives]);
 
+  // Smooth slide-up open and slide-down close lifecycle
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setDragY(0);
+      let r2 = 0;
+      const r1 = requestAnimationFrame(() => {
+        r2 = requestAnimationFrame(() => setShown(true));
+      });
+      return () => {
+        cancelAnimationFrame(r1);
+        cancelAnimationFrame(r2);
+      };
+    }
+    setShown(false);
+    setDragY(0);
+    const t = window.setTimeout(() => setMounted(false), 270);
+    return () => window.clearTimeout(t);
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -180,7 +208,7 @@ export function SettingsModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   const update = (patch: Partial<AppSettings>) => {
     onSaveSettings({ ...settings, ...patch });
@@ -267,6 +295,26 @@ export function SettingsModal({
     });
   };
 
+  const setFolderBlueprintRule = async (rawPath: string, bp: FolderBlueprint | null) => {
+    const cleaned = rawPath.trim();
+    if (!cleaned) return;
+    const key = normDriveKey(cleaned);
+    const next: Record<string, FolderBlueprint> = {};
+    for (const [k, v] of Object.entries(settings.folderBlueprints ?? {})) {
+      if (normDriveKey(k) !== key) next[k] = v;
+    }
+    if (bp) next[cleaned] = bp;
+    await onSaveSettings({ ...settings, folderBlueprints: next });
+  };
+
+  const addFolderBlueprint = async () => {
+    const cleaned = bpPathDraft.trim();
+    if (!cleaned) return;
+    await setFolderBlueprintRule(cleaned, bpTypeDraft);
+    setBpPathDraft('');
+    onToast('Folder blueprint saved');
+  };
+
   const handleClearCache = async () => {
     setClearing(true);
     try {
@@ -292,23 +340,57 @@ export function SettingsModal({
   const cloudDrives = drives.filter((d) => d.isCloud);
   const sampleCmd = `rclone mount ${cRemote.trim() || 'remote:'} ${cMount.trim() || '/mnt/cloud'} --daemon --vfs-cache-mode writes --allow-other`;
 
+  const onDragStart = (e: React.TouchEvent) => {
+    dragStartY.current = e.touches[0]?.clientY ?? null;
+  };
+  const onDragMove = (e: React.TouchEvent) => {
+    if (dragStartY.current === null) return;
+    const dy = (e.touches[0]?.clientY ?? dragStartY.current) - dragStartY.current;
+    setDragY(dy > 0 ? dy : 0);
+  };
+  const onDragEnd = () => {
+    if (dragY > 90) onClose();
+    setDragY(0);
+    dragStartY.current = null;
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/62"
+      className={clsx(
+        'sheet-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/62',
+        shown ? 'opacity-100' : 'opacity-0 pointer-events-none',
+      )}
       onClick={onClose}
     >
       <div
-        className="glass-panel flex w-full sm:max-w-[560px] max-h-[88dvh] sm:max-h-[80vh] flex-col overflow-hidden rounded-t-[26px] sm:rounded-[24px] animate-sd-sheet"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+        className={clsx(
+          'glass-panel flex w-full sm:max-w-[560px] h-[82dvh] sm:h-[620px] max-h-[88dvh] sm:max-h-[84vh] flex-col overflow-hidden rounded-t-[26px] sm:rounded-[24px]',
+          dragY === 0 && 'sheet-panel',
+          dragY === 0 && (shown ? 'sheet-panel-open' : 'sheet-panel-closed'),
+        )}
+        style={{
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          ...(dragY > 0 ? { transform: `translate3d(0, ${dragY}px, 0)` } : undefined),
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Mobile grabber */}
-        <div className="flex shrink-0 justify-center pt-2.5 pb-1 sm:hidden">
+        {/* Mobile grabber (swipe down anywhere on grabber/header to dismiss) */}
+        <div
+          className="flex shrink-0 cursor-grab justify-center pt-2.5 pb-1 sm:hidden touch-none"
+          onTouchStart={onDragStart}
+          onTouchMove={onDragMove}
+          onTouchEnd={onDragEnd}
+        >
           <div className="h-1 w-9 rounded-full bg-white/25 light:bg-black/20" />
         </div>
 
         {/* Clean header */}
-        <div className="flex h-12 sm:h-14 shrink-0 items-center justify-between px-4 sm:px-5">
+        <div
+          className="flex h-12 sm:h-14 shrink-0 items-center justify-between px-4 sm:px-5 touch-none sm:touch-auto"
+          onTouchStart={onDragStart}
+          onTouchMove={onDragMove}
+          onTouchEnd={onDragEnd}
+        >
           <div className="flex items-center gap-2">
             <Sliders size={16} weight="bold" className="text-accent" />
             <h2 className="text-ink text-[15.5px] font-semibold tracking-[-0.015em]">Settings</h2>
@@ -830,6 +912,109 @@ export function SettingsModal({
                       label="Toggle file extensions"
                     />
                   </div>
+                </div>
+              </section>
+
+              <section className="space-y-2">
+                <div className={sectionHeading}>Folder Blueprints</div>
+                <div className="rounded-[20px] bg-white/[0.045] light:bg-black/[0.03] p-4 space-y-3">
+                  <p className="text-ink-faint text-[11.5px] leading-relaxed">
+                    Choose a custom layout for any folder (subfolders inherit it). Everything else uses <strong className="text-ink">Files</strong>.
+                  </p>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      value={bpPathDraft}
+                      onChange={(e) => setBpPathDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void addFolderBlueprint();
+                      }}
+                      placeholder="/path/to/folder"
+                      className={clsx(inputClass, 'font-mono text-xs sm:min-w-0 sm:flex-1')}
+                    />
+                    <div className="flex gap-2 shrink-0">
+                      <select
+                        value={bpTypeDraft}
+                        onChange={(e) => setBpTypeDraft(e.target.value as FolderBlueprint)}
+                        className={clsx(selectClass, 'h-10 sm:h-9 flex-1 sm:flex-none')}
+                        aria-label="Blueprint layout"
+                      >
+                        {FOLDER_BLUEPRINTS.map((bp) => (
+                          <option key={bp.id} value={bp.id} className={optStyle}>
+                            {bp.shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void addFolderBlueprint()}
+                        className="bg-accent hover:bg-accent-deep flex h-10 sm:h-9 shrink-0 items-center gap-1 rounded-xl px-3.5 text-xs font-semibold text-white"
+                      >
+                        <Plus size={13} weight="bold" /> Add
+                      </button>
+                    </div>
+                  </div>
+
+                  {drives.some((d) => !d.isCloud && d.quickFolders.length > 0) && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {drives
+                        .filter((d) => !d.isCloud)
+                        .flatMap((d) => d.quickFolders)
+                        .filter(
+                          (qf) =>
+                            !Object.keys(settings.folderBlueprints ?? {}).some(
+                              (k) => normDriveKey(k) === normDriveKey(qf.path),
+                            ),
+                        )
+                        .slice(0, 8)
+                        .map((qf) => (
+                          <button
+                            key={qf.path}
+                            type="button"
+                            onClick={() => setBpPathDraft(qf.path)}
+                            className="rounded-full bg-white/[0.06] light:bg-black/[0.05] px-2.5 py-1 text-[11px] font-medium text-ink-dull hover:text-ink"
+                          >
+                            + {qf.name}
+                          </button>
+                        ))}
+                    </div>
+                  )}
+
+                  {Object.keys(settings.folderBlueprints ?? {}).length === 0 ? (
+                    <div className="rounded-xl bg-black/15 light:bg-black/[0.025] px-3 py-3 text-center text-[11.5px] text-ink-faint">
+                      No custom blueprints yet. You can also set a folder&apos;s layout from its right-click preview pane.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-white/[0.06] light:divide-black/[0.06] rounded-xl bg-black/20 light:bg-black/[0.03] overflow-hidden">
+                      {Object.entries(settings.folderBlueprints ?? {}).map(([path, bp]) => (
+                        <div key={path} className="flex items-center justify-between gap-2 px-3 py-2">
+                          <span className="text-ink min-w-0 flex-1 truncate font-mono text-[11.5px]" title={path}>
+                            {path}
+                          </span>
+                          <select
+                            value={bp}
+                            onChange={(e) => void setFolderBlueprintRule(path, e.target.value as FolderBlueprint)}
+                            className="h-7 shrink-0 rounded-lg bg-white/[0.08] light:bg-black/[0.06] px-2 text-[11.5px] font-medium text-ink outline-none cursor-pointer"
+                            aria-label={`Blueprint for ${path}`}
+                          >
+                            {FOLDER_BLUEPRINTS.map((opt) => (
+                              <option key={opt.id} value={opt.id} className={optStyle}>
+                                {opt.shortLabel}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => void setFolderBlueprintRule(path, null)}
+                            className="text-ink-faint hover:text-rose-400 flex size-7 shrink-0 items-center justify-center rounded-full"
+                            aria-label={`Remove blueprint for ${path}`}
+                          >
+                            <Trash size={13} weight="bold" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </section>
             </>

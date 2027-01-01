@@ -50,6 +50,29 @@ fn validate_path(app: &AppState, raw: &str) -> Result<PathBuf, ApiError> {
     paths::resolve_and_validate(raw, &app.allowed_roots).map_err(|(c, m)| err(c, m))
 }
 
+async fn no_cache_html_middleware(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let mut res = next.run(req).await;
+    let is_html = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|ct| ct.contains("text/html"))
+        .unwrap_or(false);
+    if is_html || path == "/" || path == "/manifest.webmanifest" {
+        res.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-cache, no-store, must-revalidate"),
+        );
+    } else if path.starts_with("/assets/") {
+        res.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
+    }
+    res
+}
+
 async fn auth_middleware(
     State(app): State<AppState>,
     req: Request,
@@ -1458,6 +1481,7 @@ async fn main() {
     let spa_service = ServeDir::new(&dist_dir).not_found_service(ServeFile::new(index_file));
     let spa_compressed = Router::new()
         .fallback_service(spa_service)
+        .layer(middleware::from_fn(no_cache_html_middleware))
         .layer(CompressionLayer::new());
 
     let router = Router::new()

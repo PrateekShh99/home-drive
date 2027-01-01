@@ -1,6 +1,7 @@
 import {
   Archive,
   Calendar,
+  CaretDown,
   Check,
   Copy,
   DownloadSimple,
@@ -25,8 +26,8 @@ import { api } from '../lib/api';
 import { FOLDER_COLORS, getFolderColorFilter, getFolderColorId } from '../lib/folderColors';
 import { formatBytes, formatFullDate } from '../lib/format';
 import { supportsThumbnail } from '../lib/sdIcons';
-import { getEntryDisplayName } from '../lib/settings';
-import type { AppSettings, DriveInfo, EntryInfo, HashResponse, RichMetadata } from '../lib/types';
+import { FOLDER_BLUEPRINTS, getEntryDisplayName, getExactFolderBlueprint, resolveFolderBlueprint } from '../lib/settings';
+import type { AppSettings, DriveInfo, EntryInfo, FolderBlueprint, HashResponse, RichMetadata } from '../lib/types';
 import { FileIcon } from './FileIcon';
 
 interface InspectorPanelProps {
@@ -41,6 +42,7 @@ interface InspectorPanelProps {
   onPlayMiniAudio?: (entry: EntryInfo) => void;
   onTogglePin: (entry: EntryInfo) => Promise<void>;
   onSetFolderColor: (path: string, color: string | null) => Promise<void>;
+  onSetFolderBlueprint?: (path: string, blueprint: FolderBlueprint | null) => Promise<void>;
   onRename: (entry: EntryInfo) => void;
   onMove: (entry: EntryInfo) => void;
   onCopy: (entry: EntryInfo) => void;
@@ -61,6 +63,7 @@ export function InspectorPanel({
   onPlayMiniAudio,
   onTogglePin,
   onSetFolderColor,
+  onSetFolderBlueprint,
   onRename,
   onMove,
   onCopy,
@@ -77,15 +80,47 @@ export function InspectorPanel({
   const [metaLoading, setMetaLoading] = useState(false);
   const [extracting, setExtracting] = useState(false);
 
-  // Mobile sheet swipe-down-to-dismiss
+  // Mobile sheet slide-up open, slide-down close & swipe-down-to-dismiss (matches SettingsModal)
   const dragStartY = useRef<number | null>(null);
   const [dragY, setDragY] = useState(0);
+  const [sheetMounted, setSheetMounted] = useState(mobileOpen);
+  const [sheetShown, setSheetShown] = useState(false);
+  const [sheetEntry, setSheetEntry] = useState<EntryInfo | null>(entry);
 
   const thumbFailed = !!entry && failedThumbPath === entry.path;
 
   useEffect(() => {
-    if (!mobileOpen) setDragY(0);
-  }, [mobileOpen]);
+    if (entry) setSheetEntry(entry);
+  }, [entry]);
+
+  useEffect(() => {
+    if (mobileOpen && entry) {
+      setSheetEntry(entry);
+      setSheetMounted(true);
+      setDragY(0);
+      let r2 = 0;
+      const r1 = requestAnimationFrame(() => {
+        r2 = requestAnimationFrame(() => setSheetShown(true));
+      });
+      return () => {
+        cancelAnimationFrame(r1);
+        cancelAnimationFrame(r2);
+      };
+    }
+    setSheetShown(false);
+    setDragY(0);
+    const t = window.setTimeout(() => setSheetMounted(false), 270);
+    return () => window.clearTimeout(t);
+  }, [mobileOpen, Boolean(entry)]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileOpen, onClose]);
 
   useEffect(() => {
     setHashRes(null);
@@ -171,16 +206,20 @@ export function InspectorPanel({
     }
   };
 
-  if (!entry) return null;
+  const activeEntry = entry ?? sheetEntry;
+  if (!activeEntry) return null;
 
-  const isZip = !entry.isDir && entry.extension?.toLowerCase() === 'zip';
+  const isZip = !activeEntry.isDir && activeEntry.extension?.toLowerCase() === 'zip';
 
-  const panelInner = (isMobileSheet: boolean) => (
+  const panelInner = (isMobileSheet: boolean, item: EntryInfo) => (
     <div
       className={clsx(
-        'flex h-full flex-col overflow-hidden',
-        isMobileSheet ? 'glass-panel rounded-[26px]' : 'glass-panel rounded-[24px]',
+        'glass-panel flex flex-col overflow-hidden',
+        isMobileSheet
+          ? 'h-full w-full rounded-t-[26px]'
+          : 'h-full rounded-[24px]',
       )}
+      style={isMobileSheet ? { paddingBottom: 'env(safe-area-inset-bottom)' } : undefined}
     >
       {/* Mobile swipe-down grabber pill */}
       {isMobileSheet && (
@@ -190,35 +229,40 @@ export function InspectorPanel({
           onTouchMove={onHandleTouchMove}
           onTouchEnd={onHandleTouchEnd}
         >
-          <span className="h-1 w-10 rounded-full bg-white/25 light:bg-black/20" />
+          <span className="h-1 w-9 rounded-full bg-white/25 light:bg-black/20" />
         </div>
       )}
 
-      {/* Exact h-14 (56px) on desktop matching Sidebar & AddressBar headers */}
+      {/* Clean header matching SettingsModal (swipe down on header on mobile to dismiss) */}
       <div
         className={clsx(
-          'glass-divider-b flex shrink-0 items-center gap-2 px-3',
-          isMobileSheet ? 'h-12 pb-1' : 'h-14',
+          'flex shrink-0 items-center gap-2 px-4 sm:px-3',
+          isMobileSheet ? 'h-12 touch-none' : 'glass-divider-b h-14',
         )}
+        onTouchStart={isMobileSheet ? onHandleTouchStart : undefined}
+        onTouchMove={isMobileSheet ? onHandleTouchMove : undefined}
+        onTouchEnd={isMobileSheet ? onHandleTouchEnd : undefined}
       >
-        <div className="flex flex-1 rounded-full border border-white/[0.06] light:border-black/[0.06] bg-white/[0.05] light:bg-black/[0.04] p-0.5 text-xs font-medium">
+        <div className="flex flex-1 gap-0.5 rounded-full bg-white/[0.055] light:bg-black/[0.045] p-1 text-[12px] font-medium">
           <button
+            type="button"
             onClick={() => setActiveTab('overview')}
             className={clsx(
-              'flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full transition-all',
+              'flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full transition-colors duration-150',
               activeTab === 'overview'
-                ? 'bg-white/[0.12] light:bg-white text-ink shadow-sm'
+                ? 'bg-accent text-white shadow-sm'
                 : 'text-ink-dull hover:text-ink',
             )}
           >
-            <Info size={13} weight="bold" /> Overview
+            <Info size={13} weight={activeTab === 'overview' ? 'fill' : 'bold'} /> Overview
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('details')}
             className={clsx(
-              'flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full transition-all',
+              'flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full transition-colors duration-150',
               activeTab === 'details'
-                ? 'bg-white/[0.12] light:bg-white text-ink shadow-sm'
+                ? 'bg-accent text-white shadow-sm'
                 : 'text-ink-dull hover:text-ink',
             )}
           >
@@ -226,56 +270,57 @@ export function InspectorPanel({
           </button>
         </div>
         <button
+          type="button"
           onClick={onClose}
-          className="text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink flex size-9 sm:size-8 shrink-0 items-center justify-center rounded-full transition-colors"
+          className="text-ink-dull hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink flex size-8 shrink-0 items-center justify-center rounded-full transition-colors"
           aria-label="Close inspector"
         >
           <X size={16} weight="bold" />
         </button>
       </div>
 
-      <div className="no-scrollbar flex-1 overflow-y-auto p-4 pb-6 space-y-5">
+      <div className="no-scrollbar scroll-smooth-touch min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-6 space-y-5">
         {activeTab === 'overview' ? (
           <>
             {/* Preview — bare logo or clean frameless thumbnail */}
             <div
-              onClick={() => onOpen(entry)}
+              onClick={() => onOpen(item)}
               className="flex cursor-pointer items-center justify-center py-1"
             >
-              {entry.kind === 'image' && thumbnailsEnabled ? (
+              {item.kind === 'image' && thumbnailsEnabled ? (
                 <img
-                  src={api.thumbUrl(entry.path, 520)}
-                  alt={entry.name}
+                  src={api.thumbUrl(item.path, 520)}
+                  alt={item.name}
                   className="max-h-[196px] max-w-full rounded-2xl object-contain"
                 />
-              ) : entry.kind === 'video' && thumbnailsEnabled ? (
+              ) : item.kind === 'video' && thumbnailsEnabled ? (
                 <div className="group relative flex w-full items-center justify-center">
                   {!thumbFailed ? (
                     <img
-                      src={api.thumbUrl(entry.path, 560)}
-                      alt={entry.name}
-                      onError={() => setFailedThumbPath(entry.path)}
+                      src={api.thumbUrl(item.path, 560)}
+                      alt={item.name}
+                      onError={() => setFailedThumbPath(item.path)}
                       className="max-h-[196px] max-w-full rounded-2xl object-contain"
                     />
                   ) : (
                     <div className="py-2">
-                      <FileIcon kind="video" extension={entry.extension} size={92} />
+                      <FileIcon kind="video" extension={item.extension} size={92} />
                     </div>
                   )}
                   <span className="absolute flex size-12 sm:size-11 items-center justify-center rounded-full bg-black/68 text-white shadow-lg ring-1 ring-white/20 transition-transform group-hover:scale-110">
                     <Play size={19} weight="fill" className="translate-x-[1px]" />
                   </span>
                 </div>
-              ) : entry.kind === 'audio' ? (
+              ) : item.kind === 'audio' ? (
                 <div
                   className="flex w-full flex-col items-center gap-3"
                   onClick={(e) => e.stopPropagation()}
                 >
                   {thumbnailsEnabled && !thumbFailed ? (
                     <img
-                      src={api.thumbUrl(entry.path, 360)}
-                      alt={entry.name}
-                      onError={() => setFailedThumbPath(entry.path)}
+                      src={api.thumbUrl(item.path, 360)}
+                      alt={item.name}
+                      onError={() => setFailedThumbPath(item.path)}
                       className="size-32 rounded-2xl object-cover shadow-md"
                     />
                   ) : (
@@ -284,7 +329,7 @@ export function InspectorPanel({
                   {onPlayMiniAudio && (
                     <button
                       type="button"
-                      onClick={() => onPlayMiniAudio(entry)}
+                      onClick={() => onPlayMiniAudio(item)}
                       className="bg-accent hover:bg-accent-deep flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white transition-transform active:scale-95"
                     >
                       <SpeakerHigh size={14} weight="bold" />
@@ -292,20 +337,20 @@ export function InspectorPanel({
                     </button>
                   )}
                 </div>
-              ) : thumbnailsEnabled && supportsThumbnail(entry.kind, entry.extension) && !thumbFailed ? (
+              ) : thumbnailsEnabled && supportsThumbnail(item.kind, item.extension) && !thumbFailed ? (
                 <img
-                  src={api.thumbUrl(entry.path, 560)}
-                  alt={entry.name}
-                  onError={() => setFailedThumbPath(entry.path)}
+                  src={api.thumbUrl(item.path, 560)}
+                  alt={item.name}
+                  onError={() => setFailedThumbPath(item.path)}
                   className="max-h-[196px] max-w-full rounded-2xl object-contain"
                 />
               ) : (
                 <div className="py-2">
                   <FileIcon
-                    kind={entry.kind}
-                    extension={entry.extension}
+                    kind={item.kind}
+                    extension={item.extension}
                     size={92}
-                    colorFilter={entry.isDir ? getFolderColorFilter(entry.path, folderColors) : undefined}
+                    colorFilter={item.isDir ? getFolderColorFilter(item.path, folderColors) : undefined}
                   />
                 </div>
               )}
@@ -317,56 +362,56 @@ export function InspectorPanel({
                 {meta?.title && (meta.category === 'ebook' || meta.category === 'audio')
                   ? meta.title
                   : settings
-                    ? getEntryDisplayName(entry.path, entry.name, drives, settings)
-                    : entry.name}
+                    ? getEntryDisplayName(item.path, item.name, drives, settings)
+                    : item.name}
               </h4>
               <p className="text-ink-faint text-xs">
                 {meta?.author && (meta.category === 'ebook' || meta.category === 'audio')
-                  ? `${meta.author} · ${formatBytes(entry.sizeBytes)}`
-                  : entry.isDir
+                  ? `${meta.author} · ${formatBytes(item.sizeBytes)}`
+                  : item.isDir
                     ? meta?.category === 'folder' && meta.totalBytes !== undefined
                       ? `${meta.truncated ? '≥ ' : ''}${formatBytes(meta.totalBytes)} · ${(meta.fileCount ?? 0).toLocaleString()}${meta.truncated ? '+' : ''} ${(meta.fileCount ?? 0) === 1 ? 'file' : 'files'}`
                       : metaLoading
                         ? 'Folder · Calculating…'
                         : 'Folder'
-                    : entry.extension
-                      ? `${entry.extension.toUpperCase()} · ${formatBytes(entry.sizeBytes)}`
-                      : formatBytes(entry.sizeBytes)}
+                    : item.extension
+                      ? `${item.extension.toUpperCase()} · ${formatBytes(item.sizeBytes)}`
+                      : formatBytes(item.sizeBytes)}
               </p>
 
               <div className="flex items-center justify-center gap-1.5 pt-3">
                 <button
-                  onClick={() => onOpen(entry)}
+                  onClick={() => onOpen(item)}
                   className="bg-accent hover:bg-accent-deep flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] text-white transition-transform active:scale-95"
-                  title={entry.isDir ? 'Open' : entry.kind === 'video' ? 'Play video' : 'Preview'}
+                  title={item.isDir ? 'Open' : item.kind === 'video' ? 'Play video' : 'Preview'}
                 >
-                  {entry.isDir ? (
+                  {item.isDir ? (
                     <FolderOpen size={17} weight="bold" className="lg:size-[15px]" />
-                  ) : entry.kind === 'video' ? (
+                  ) : item.kind === 'video' ? (
                     <Play size={16} weight="fill" className="translate-x-[1px] lg:size-[14px]" />
                   ) : (
                     <Eye size={17} weight="bold" className="lg:size-[15px]" />
                   )}
                 </button>
                 <a
-                  href={api.downloadUrl(entry.path)}
+                  href={api.downloadUrl(item.path)}
                   className="glass-card text-ink flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] transition-transform active:scale-95"
-                  title={entry.isDir ? 'Download ZIP' : 'Download'}
+                  title={item.isDir ? 'Download ZIP' : 'Download'}
                 >
                   <DownloadSimple size={17} weight="bold" className="lg:size-[15px]" />
                 </a>
-                {entry.isDir ? (
+                {item.isDir ? (
                   <button
-                    onClick={() => onTogglePin(entry)}
+                    onClick={() => onTogglePin(item)}
                     className={clsx(
                       'flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] border transition-transform active:scale-95',
-                      entry.isPinned
+                      item.isPinned
                         ? 'border-accent/40 bg-accent/18 text-accent'
                         : 'glass-card text-ink-dull hover:text-ink',
                     )}
-                    title={entry.isPinned ? 'Unpin' : 'Pin folder'}
+                    title={item.isPinned ? 'Unpin' : 'Pin folder'}
                   >
-                    {entry.isPinned ? (
+                    {item.isPinned ? (
                       <PushPinSlash size={17} weight="bold" className="lg:size-[15px]" />
                     ) : (
                       <PushPin size={17} weight="bold" className="lg:size-[15px]" />
@@ -374,7 +419,7 @@ export function InspectorPanel({
                   </button>
                 ) : (
                   <button
-                    onClick={() => onCopy(entry)}
+                    onClick={() => onCopy(item)}
                     className="glass-card text-ink-dull hover:text-ink flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] transition-transform active:scale-95"
                     title="Copy"
                   >
@@ -382,21 +427,21 @@ export function InspectorPanel({
                   </button>
                 )}
                 <button
-                  onClick={() => onRename(entry)}
+                  onClick={() => onRename(item)}
                   className="glass-card text-ink-dull hover:text-ink flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] transition-transform active:scale-95"
                   title="Rename"
                 >
                   <PencilSimple size={17} weight="bold" className="lg:size-[15px]" />
                 </button>
                 <button
-                  onClick={() => onMove(entry)}
+                  onClick={() => onMove(item)}
                   className="glass-card text-ink-dull hover:text-ink flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] transition-transform active:scale-95"
                   title="Move"
                 >
                   <Swap size={17} weight="bold" className="lg:size-[15px]" />
                 </button>
                 <button
-                  onClick={() => onDelete(entry)}
+                  onClick={() => onDelete(item)}
                   className="flex size-10 lg:size-8 items-center justify-center rounded-xl lg:rounded-[10px] border border-rose-500/25 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 transition-transform active:scale-95"
                   title="Delete"
                 >
@@ -418,15 +463,15 @@ export function InspectorPanel({
                 </div>
               )}
 
-              {entry.isDir && (
+              {item.isDir && (
                 <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-2 pt-3">
                   {FOLDER_COLORS.map((c) => {
-                    const active = getFolderColorId(entry.path, folderColors) === c.id;
+                    const active = getFolderColorId(item.path, folderColors) === c.id;
                     return (
                       <button
                         key={c.id}
                         type="button"
-                        onClick={() => onSetFolderColor(entry.path, c.id === 'blue' ? null : c.id)}
+                        onClick={() => onSetFolderColor(item.path, c.id === 'blue' ? null : c.id)}
                         className={clsx(
                           'size-7 sm:size-5 rounded-full transition-transform hover:scale-110 active:scale-95',
                           active
@@ -441,6 +486,49 @@ export function InspectorPanel({
                   })}
                 </div>
               )}
+
+              {item.isDir && onSetFolderBlueprint && settings && (() => {
+                const exact = getExactFolderBlueprint(item.path, settings);
+                const parentPath = item.parent || '';
+                const inheritedId = parentPath ? resolveFolderBlueprint(parentPath, settings) : 'files';
+                const inheritedMeta =
+                  FOLDER_BLUEPRINTS.find((b) => b.id === inheritedId) ?? FOLDER_BLUEPRINTS[0];
+                return (
+                  <div className="pt-3 text-left">
+                    <label className="text-ink-faint mb-1.5 block px-0.5 text-[10px] font-semibold uppercase tracking-[0.07em]">
+                      Folder Layout
+                    </label>
+                    <div className="relative">
+                      <select
+                        value={exact ?? ''}
+                        onChange={(e) => {
+                          const val = e.target.value as FolderBlueprint | '';
+                          void onSetFolderBlueprint(item.path, val === '' ? null : val);
+                        }}
+                        className="h-10 sm:h-9 w-full appearance-none cursor-pointer rounded-xl bg-white/[0.06] light:bg-black/[0.045] pl-3.5 pr-9 text-[13px] font-medium leading-[2.5rem] sm:leading-[2.25rem] text-ink outline-none focus:ring-2 focus:ring-accent/45"
+                      >
+                        <option value="" className="bg-[#12141c] text-white light:bg-white light:text-slate-900">
+                          Inherit ({inheritedMeta.shortLabel})
+                        </option>
+                        {FOLDER_BLUEPRINTS.map((bp) => (
+                          <option
+                            key={bp.id}
+                            value={bp.id}
+                            className="bg-[#12141c] text-white light:bg-white light:text-slate-900"
+                          >
+                            {bp.label}
+                          </option>
+                        ))}
+                      </select>
+                      <CaretDown
+                        size={14}
+                        weight="bold"
+                        className="text-ink-dull pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <MetadataSection meta={meta} />
@@ -452,11 +540,11 @@ export function InspectorPanel({
               <div className="space-y-1.5">
                 <div className="flex justify-between gap-3 py-0.5">
                   <span className="text-ink-faint">Modified</span>
-                  <span className="text-ink text-right">{formatFullDate(entry.modifiedAt)}</span>
+                  <span className="text-ink text-right">{formatFullDate(item.modifiedAt)}</span>
                 </div>
                 <div className="flex justify-between gap-3 py-0.5">
                   <span className="text-ink-faint">Created</span>
-                  <span className="text-ink text-right">{formatFullDate(entry.createdAt)}</span>
+                  <span className="text-ink text-right">{formatFullDate(item.createdAt)}</span>
                 </div>
               </div>
             </div>
@@ -470,33 +558,33 @@ export function InspectorPanel({
                   onClick={copyPath}
                   className="text-ink hover:text-accent flex max-w-[190px] items-center gap-1 text-right font-mono text-[10.5px]"
                 >
-                  <span className="truncate">{entry.path}</span>
+                  <span className="truncate">{item.path}</span>
                   {copiedPath ? <Check size={11} className="text-emerald-400 shrink-0" /> : <Copy size={11} className="shrink-0 opacity-60" />}
                 </button>
               </div>
-              {!entry.isDir && (
+              {!item.isDir && (
                 <>
                   <div className="flex justify-between gap-3">
                     <span className="text-ink-faint">Bytes</span>
                     <span className="text-ink font-mono text-[11px] tabular-nums">
-                      {entry.sizeBytes.toLocaleString()}
+                      {item.sizeBytes.toLocaleString()}
                     </span>
                   </div>
                   <div className="flex justify-between gap-3">
                     <span className="text-ink-faint">MIME</span>
                     <span className="text-ink-dull max-w-[175px] truncate font-mono text-[10.5px]">
-                      {entry.mime}
+                      {item.mime}
                     </span>
                   </div>
                 </>
               )}
               <div className="flex justify-between gap-3">
                 <span className="text-ink-faint">Read-only</span>
-                <span className="text-ink">{entry.readonly ? 'Yes' : 'No'}</span>
+                <span className="text-ink">{item.readonly ? 'Yes' : 'No'}</span>
               </div>
             </div>
 
-            {!entry.isDir && (
+            {!item.isDir && (
               hashRes ? (
                 <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-3.5 space-y-1.5">
                   <div className="flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wider text-emerald-400">
@@ -524,21 +612,30 @@ export function InspectorPanel({
 
   return (
     <>
-      <aside className="hidden lg:block shrink-0 h-full w-[264px]">
-        {panelInner(false)}
-      </aside>
+      {entry && (
+        <aside className="hidden lg:block shrink-0 h-full w-[264px] animate-sd-slide-right">
+          {panelInner(false, entry)}
+        </aside>
+      )}
 
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end p-2.5 lg:hidden safe-pb">
-          <div className="absolute inset-0 bg-black/55" onClick={onClose} />
+      {sheetMounted && activeEntry && (
+        <div
+          className={clsx(
+            'sheet-backdrop fixed inset-0 z-50 flex items-end justify-center p-0 lg:hidden bg-black/62',
+            sheetShown ? 'opacity-100' : 'opacity-0 pointer-events-none',
+          )}
+          onClick={onClose}
+        >
           <div
             className={clsx(
-              'relative z-10 flex max-h-[84dvh] flex-col',
-              dragY === 0 ? 'animate-sd-sheet transition-transform duration-200' : '',
+              'relative z-10 flex w-full h-[82dvh] max-h-[88dvh] flex-col',
+              dragY === 0 && 'sheet-panel',
+              dragY === 0 && (sheetShown ? 'sheet-panel-open' : 'sheet-panel-closed'),
             )}
-            style={dragY > 0 ? { transform: `translateY(${dragY}px)` } : undefined}
+            style={dragY > 0 ? { transform: `translate3d(0, ${dragY}px, 0)` } : undefined}
+            onClick={(e) => e.stopPropagation()}
           >
-            {panelInner(true)}
+            {panelInner(true, activeEntry)}
           </div>
         </div>
       )}

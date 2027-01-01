@@ -7,9 +7,10 @@ import {
   X,
 } from '@phosphor-icons/react';
 import clsx from 'clsx';
+import { useEffect, useRef, useState } from 'react';
 import { formatBytes } from '../lib/format';
 import { getFolderColorFilter } from '../lib/folderColors';
-import { getDriveIconSrc, getSystemIcon, sdIcons } from '../lib/sdIcons';
+import { getDriveIconSrc, sdIcons } from '../lib/sdIcons';
 import { getDriveAlias, isDriveHidden } from '../lib/settings';
 import { useIsDarkTheme } from '../lib/theme';
 import type { AppSettings, DriveInfo, PinItem, SystemInfo, TabRoute } from '../lib/types';
@@ -58,6 +59,39 @@ export function Sidebar({
   onRemovePin,
 }: SidebarProps) {
   const dark = useIsDarkTheme();
+  // Keep mobile drawer mounted during smooth slide-out exit + support swipe-left to close
+  const [drawerMounted, setDrawerMounted] = useState(mobileOpen);
+  const [drawerShown, setDrawerShown] = useState(false);
+  const dragStartX = useRef<number | null>(null);
+  const [dragX, setDragX] = useState(0);
+
+  useEffect(() => {
+    if (mobileOpen) {
+      setDrawerMounted(true);
+      setDragX(0);
+      let r2 = 0;
+      const r1 = requestAnimationFrame(() => {
+        r2 = requestAnimationFrame(() => setDrawerShown(true));
+      });
+      return () => {
+        cancelAnimationFrame(r1);
+        cancelAnimationFrame(r2);
+      };
+    }
+    setDrawerShown(false);
+    setDragX(0);
+    const t = window.setTimeout(() => setDrawerMounted(false), 270);
+    return () => window.clearTimeout(t);
+  }, [mobileOpen]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseMobile();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileOpen, onCloseMobile]);
 
   let activePinPath: string | null = null;
   let activeDriveId: string | null = null;
@@ -105,8 +139,20 @@ export function Sidebar({
   const deviceName = settings.deviceName?.trim() || system?.hostname || 'Home Server';
   const visibleDrives = drives.filter((d) => !isDriveHidden(d, settings));
 
-  const navBody = (
-    <div className="glass-panel flex h-full flex-col overflow-hidden rounded-[24px] select-none">
+  const navBody = (isMobileDrawer = false) => (
+    <div
+      className={clsx(
+        'flex h-full flex-col overflow-hidden select-none',
+        isMobileDrawer
+          ? 'mobile-drawer-panel rounded-r-[28px]'
+          : 'glass-panel rounded-[24px]',
+      )}
+      style={
+        isMobileDrawer
+          ? { paddingTop: 'calc(env(safe-area-inset-top) + 0.75rem)' }
+          : undefined
+      }
+    >
       {/* Header — strictly symmetric height & vertical centering */}
       <div className="glass-divider-b flex h-14 shrink-0 items-center gap-1.5 px-2.5">
         <button
@@ -115,9 +161,9 @@ export function Sidebar({
           title={deviceName}
         >
           <img
-            src={getSystemIcon(system?.isWindows ?? true, dark)}
+            src="/icon.svg"
             alt=""
-            className="size-[18px] shrink-0 object-contain"
+            className="size-[22px] shrink-0 rounded-[6px] object-contain"
             draggable={false}
           />
           <span className="text-ink min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-[-0.015em]">
@@ -244,15 +290,21 @@ export function Sidebar({
         </section>
       </nav>
 
-      {/* Clean symmetric Settings footer (no redundant theme badge, balanced top/bottom padding) */}
-      <div className="glass-divider-t flex h-12 shrink-0 items-center px-2.5">
+      {/* Clean symmetric Settings footer — padded above iOS home indicator on mobile drawer */}
+      <div
+        className="glass-divider-t flex shrink-0 items-center px-2.5"
+        style={{
+          height: 'calc(3rem + env(safe-area-inset-bottom, 0px))',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        }}
+      >
         <button
           type="button"
           onClick={() => {
             onCloseMobile();
             onOpenSettings();
           }}
-          className="text-ink-dull hover:bg-white/[0.06] light:hover:bg-black/[0.04] hover:text-ink flex h-9 md:h-8 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] font-medium transition-colors duration-150"
+          className="text-ink-dull hover:bg-white/[0.06] light:hover:bg-black/[0.04] hover:text-ink flex h-10 md:h-8 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] font-medium transition-colors duration-150 active:scale-[0.98]"
           aria-label="Open settings"
         >
           <Sliders size={15} weight="bold" className="opacity-75" />
@@ -265,20 +317,51 @@ export function Sidebar({
   return (
     <>
       <aside className="hidden md:block shrink-0 h-full w-[264px]">
-        {navBody}
+        {navBody(false)}
       </aside>
 
-      {mobileOpen && (
+      {drawerMounted && (
         <div
-          className="fixed inset-0 z-50 flex md:hidden px-2.5"
-          style={{
-            paddingTop: 'max(0.625rem, env(safe-area-inset-top))',
-            paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom))',
-          }}
+          className={clsx(
+            'fixed inset-0 z-50 flex md:hidden',
+            !drawerShown && 'pointer-events-none',
+          )}
         >
-          <div className="absolute inset-0 bg-black/50" onClick={onCloseMobile} />
-          <aside className="relative z-10 h-full w-[82vw] max-w-[300px]">
-            {navBody}
+          <div
+            className={clsx(
+              'drawer-backdrop absolute inset-0 bg-black/68',
+              drawerShown ? 'opacity-100' : 'opacity-0',
+            )}
+            onClick={onCloseMobile}
+          />
+          <aside
+            onTouchStart={(e) => {
+              dragStartX.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchMove={(e) => {
+              if (dragStartX.current === null) return;
+              const dx = (e.touches[0]?.clientX ?? dragStartX.current) - dragStartX.current;
+              setDragX(dx < 0 ? dx : 0);
+            }}
+            onTouchEnd={() => {
+              if (dragX < -70) onCloseMobile();
+              setDragX(0);
+              dragStartX.current = null;
+            }}
+            className={clsx(
+              'relative z-10 h-full w-[82vw] max-w-[304px]',
+              dragX === 0 && 'drawer-panel',
+            )}
+            style={{
+              transform:
+                dragX < 0
+                  ? `translate3d(${dragX}px, 0, 0)`
+                  : drawerShown
+                    ? 'translate3d(0, 0, 0)'
+                    : 'translate3d(-100%, 0, 0)',
+            }}
+          >
+            {navBody(true)}
           </aside>
         </div>
       )}

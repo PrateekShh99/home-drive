@@ -34,7 +34,13 @@ import { SettingsModal, type SettingsTabId } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { api, getAuthToken, setAuthToken } from './lib/api';
 import { formatBytes } from './lib/format';
-import { emptySettings, getDriveAlias, normDriveKey } from './lib/settings';
+import {
+  emptySettings,
+  getDriveAlias,
+  normDriveKey,
+  resolveFolderBlueprint,
+  saveCachedCloudFolders,
+} from './lib/settings';
 import { getDriveIconSrc, sdIcons } from './lib/sdIcons';
 import { applyTheme, getSavedTheme, type SdTheme } from './lib/theme';
 import type {
@@ -43,6 +49,7 @@ import type {
   DriveInfo,
   EntryInfo,
   ExplorerTab,
+  FolderBlueprint,
   RecentItem,
   SortDir,
   SortField,
@@ -289,6 +296,18 @@ export default function App() {
           size: res.totalSizeBytes,
           elapsedMs: res.elapsedMs,
         });
+        // Cache top-level folder names whenever a cloud drive root is opened (zero extra API calls on Home)
+        const matchedCloud = drives.find(
+          (d) => d.isCloud && normDriveKey(d.mountPoint) === normDriveKey(res.path),
+        );
+        if (matchedCloud) {
+          const cached = res.entries
+            .filter((e) => e.isDir && !e.isHidden)
+            .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
+            .slice(0, 5)
+            .map((e) => ({ name: e.name, path: e.path }));
+          saveCachedCloudFolders(matchedCloud.mountPoint, cached);
+        }
         const label = shortNameFromPath(res.path);
         setTabs((prev) => {
           const cur = prev.find((t) => t.id === activeTab.id);
@@ -358,7 +377,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [activeTab.id, activeRouteType, activeRoutePath, sortField, sortDir, showHidden, mediaFilter]);
+  }, [activeTab.id, activeRouteType, activeRoutePath, sortField, sortDir, showHidden, mediaFilter, drives]);
 
   useEffect(() => {
     loadActiveView();
@@ -588,9 +607,22 @@ export default function App() {
     }
   };
 
+  const handleSetFolderBlueprint = async (path: string, bp: FolderBlueprint | null) => {
+    const key = normDriveKey(path);
+    const nextBlueprints: Record<string, FolderBlueprint> = {};
+    for (const [k, v] of Object.entries(settings.folderBlueprints ?? {})) {
+      if (normDriveKey(k) !== key) nextBlueprints[k] = v;
+    }
+    if (bp) nextBlueprints[path] = bp;
+    await handleSaveSettings({ ...settings, folderBlueprints: nextBlueprints });
+    showToast(bp ? 'Folder layout updated' : 'Folder layout reset to inherit');
+  };
+
   const activeRoute = activeTab.route;
   const pageTitle = routeTitle(activeRoute);
   const currentRoot = activeRoute.type === 'browse' ? currentPath : null;
+  const activeBlueprint: FolderBlueprint =
+    activeRoute.type === 'browse' ? resolveFolderBlueprint(currentPath, settings) : 'files';
   const effectiveViewMode: ViewMode =
     activeRoute.type === 'media' && viewMode === 'grid' ? 'media' : viewMode;
 
@@ -638,9 +670,9 @@ export default function App() {
     !(activeRoute.type === 'browse' && activeDrive?.isCloud && activeDrive.isMounted === false && displayedEntries.length === 0);
 
   return (
-    /* h-[100dvh] keeps iPhone Safari's dynamic address bar from overlapping the floating dock */
+    /* Full-bleed shell sized to 100dvh via html/body (avoids nested fixed inset-0 iOS PWA clipping) */
     <div
-      className="glass-canvas text-ink fixed inset-0 md:relative md:inset-auto flex h-full md:h-[100dvh] w-full overflow-hidden p-0 md:p-3 md:gap-3"
+      className="glass-canvas text-ink relative flex h-full w-full overflow-hidden p-0 md:p-3 md:gap-3"
       onDragOver={(e) => {
         e.preventDefault();
         if (e.dataTransfer.types.includes('Files')) setDraggingFiles(true);
@@ -738,13 +770,13 @@ export default function App() {
         {/* Secondary Toolbar — space-separated on mobile (no stacked double border lines!) */}
         {hasSubToolbar && (
           <div
-            className="relative z-10 flex h-11 md:h-12 shrink-0 items-center justify-between gap-1.5 sm:gap-2 md:glass-divider-b"
+            className="relative z-10 flex h-12 mt-1.5 mb-1.5 md:mt-0 md:mb-0 shrink-0 items-center justify-between gap-2.5 sm:gap-3 md:glass-divider-b"
             style={{
               paddingLeft: 'max(0.875rem, env(safe-area-inset-left))',
               paddingRight: 'max(0.875rem, env(safe-area-inset-right))',
             }}
           >
-            <div className="no-scrollbar flex min-w-0 items-center gap-1 sm:gap-1.5 overflow-x-auto">
+            <div className="no-scrollbar flex min-w-0 items-center gap-2 overflow-x-auto">
               {activeRoute.type === 'browse' && (
                 <>
                   {/* Desktop Upload (iPhone already has Upload in the bottom dock!) */}
@@ -784,7 +816,7 @@ export default function App() {
               )}
 
               {activeRoute.type === 'media' && (
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   {([
                     ['media', 'All'],
                     ['image', 'Photos'],
@@ -808,7 +840,7 @@ export default function App() {
               )}
 
               {activeRoute.type === 'recents' && (
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   {([
                     ['all', 'All'],
                     ['files', 'Files'],
@@ -873,7 +905,7 @@ export default function App() {
               )}
             </div>
 
-            <div className="ml-auto flex shrink-0 items-center gap-1">
+            <div className="ml-auto flex shrink-0 items-center gap-2">
               {/* Sort menu (works in Grid, List, Media on BOTH iPhone and desktop!) */}
               <div ref={sortMenuRef} className="relative">
                 <button
@@ -885,7 +917,7 @@ export default function App() {
                   <SortAscending size={16} weight="bold" />
                 </button>
                 {sortMenuOpen && (
-                  <div className="glass-panel absolute right-0 top-10 z-30 w-40 rounded-2xl p-1.5 space-y-0.5">
+                  <div className="animate-sd-pop glass-panel absolute right-0 top-10 z-30 w-40 rounded-2xl p-1.5 space-y-0.5">
                     {([
                       ['name', 'Name'],
                       ['modified', 'Modified'],
@@ -964,52 +996,60 @@ export default function App() {
               </button>
             </div>
           ) : activeRoute.type === 'home' ? (
-            <DrivesDashboard
-              system={system}
-              drives={drives}
-              recents={state.recents}
-              folderColors={state.folderColors}
-              settings={settings}
-              onNavigate={navigate}
-              onOpenRecent={handleOpenRecent}
-              onOpenCommandPalette={() => setPaletteOpen(true)}
-              onOpenCloudSettings={() => {
-                setSettingsTab('cloud');
-                setSettingsOpen(true);
-              }}
-            />
+            <div key="view-home" className="animate-sd-view h-full">
+              <DrivesDashboard
+                system={system}
+                drives={drives}
+                recents={state.recents}
+                folderColors={state.folderColors}
+                settings={settings}
+                onNavigate={navigate}
+                onOpenRecent={handleOpenRecent}
+                onOpenCommandPalette={() => setPaletteOpen(true)}
+                onOpenCloudSettings={() => {
+                  setSettingsTab('cloud');
+                  setSettingsOpen(true);
+                }}
+              />
+            </div>
           ) : (
-            <ExplorerView
-              entries={displayedEntries}
-              viewMode={effectiveViewMode}
-              sortField={sortField}
-              sortDir={sortDir}
-              selectedPaths={selectedPaths}
-              loading={loading}
-              thumbnailsEnabled={thumbsEnabled}
-              folderColors={state.folderColors}
-              gridDensity={settings.gridDensity ?? 'comfortable'}
-              showExtensions={settings.showExtensions ?? true}
-              multiSelectMode={multiSelectMode}
-              activeDrive={activeDrive}
-              settings={settings}
-              onSort={handleSort}
-              onSelect={handleSelect}
-              onOpen={handleOpen}
-              onContextOpen={(entry) => {
-                setInspectorEntry(entry);
-                setSelectedPaths(new Set([entry.path]));
-                setInspectorMobileOpen(true);
-              }}
-              onRefresh={() => {
-                loadMeta();
-                loadActiveView();
-              }}
-              onOpenCloudSettings={() => {
-                setSettingsTab('cloud');
-                setSettingsOpen(true);
-              }}
-            />
+            <div
+              key={`view-${activeRoute.type}-${activeRoute.type === 'browse' ? currentPath : mediaFilter}`}
+              className="animate-sd-view h-full"
+            >
+              <ExplorerView
+                entries={displayedEntries}
+                viewMode={effectiveViewMode}
+                sortField={sortField}
+                sortDir={sortDir}
+                selectedPaths={selectedPaths}
+                loading={loading}
+                thumbnailsEnabled={thumbsEnabled}
+                folderColors={state.folderColors}
+                gridDensity={settings.gridDensity ?? 'comfortable'}
+                showExtensions={settings.showExtensions ?? true}
+                multiSelectMode={multiSelectMode}
+                activeDrive={activeDrive}
+                settings={settings}
+                folderBlueprint={activeBlueprint}
+                onSort={handleSort}
+                onSelect={handleSelect}
+                onOpen={handleOpen}
+                onContextOpen={(entry) => {
+                  setInspectorEntry(entry);
+                  setSelectedPaths(new Set([entry.path]));
+                  setInspectorMobileOpen(true);
+                }}
+                onRefresh={() => {
+                  loadMeta();
+                  loadActiveView();
+                }}
+                onOpenCloudSettings={() => {
+                  setSettingsTab('cloud');
+                  setSettingsOpen(true);
+                }}
+              />
+            </div>
           )}
         </main>
 
@@ -1047,6 +1087,7 @@ export default function App() {
         }}
         onTogglePin={handleTogglePin}
         onSetFolderColor={handleSetFolderColor}
+        onSetFolderBlueprint={handleSetFolderBlueprint}
         onRename={(entry) => setRenameTarget(entry)}
         onMove={(entry) => setTransfer({ mode: 'move', sources: [entry.path] })}
         onCopy={(entry) => setTransfer({ mode: 'copy', sources: [entry.path] })}
@@ -1055,10 +1096,10 @@ export default function App() {
         onToast={showToast}
       />
 
-      {/* Floating iPhone bulk selection bar above dock (prevents top toolbar clipping) */}
+      {/* Floating iPhone bulk selection bar above dock (absolute inside full-height shell avoids iOS fixed bug) */}
       {selectedPaths.size > 0 && activeRoute.type !== 'home' && (
         <div
-          className="glass-dock fixed inset-x-3 z-40 flex items-center justify-between gap-2 rounded-full px-3 py-1.5 md:hidden"
+          className="glass-dock absolute inset-x-3 z-40 flex items-center justify-between gap-2 rounded-full px-3 py-1.5 md:hidden"
           style={{ bottom: 'calc(max(0.75rem, calc(env(safe-area-inset-bottom) - 0.85rem)) + 64px)' }}
         >
           <span className="text-ink pl-1.5 text-xs font-semibold tabular-nums">
@@ -1091,7 +1132,7 @@ export default function App() {
       {miniAudio && (
         <div
           className={clsx(
-            'glass-dock fixed md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:w-[320px] z-40 flex items-center gap-3 rounded-full px-3 py-2',
+            'glass-dock absolute md:fixed md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:w-[320px] z-40 flex items-center gap-3 rounded-full px-3 py-2',
           )}
           style={{
             bottom:
@@ -1140,12 +1181,24 @@ export default function App() {
         </div>
       )}
 
-      {/* Delicate soft scroll-edge feather behind floating dock */}
-      <div className="dock-scrim pointer-events-none fixed inset-x-0 bottom-0 z-30 h-20 md:hidden" />
+      {/* Delicate soft scroll-edge feather behind floating dock (fades out cleanly behind drawer/modals) */}
+      <div
+        className={clsx(
+          'dock-scrim pointer-events-none absolute inset-x-0 bottom-0 z-30 h-16 md:hidden transition-opacity duration-200',
+          sidebarMobileOpen || settingsOpen || paletteOpen || inspectorMobileOpen
+            ? 'opacity-0'
+            : 'opacity-100',
+        )}
+      />
 
-      {/* Floating Apple-style iPhone Glass Capsule Dock — sits ~20px above bezel like iOS 26 Music/Files */}
+      {/* Floating Apple-style iPhone Glass Capsule Dock — absolute inside 100lvh shell so iOS standalone never traps it high */}
       <nav
-        className="glass-dock fixed z-40 grid grid-cols-4 gap-0.5 rounded-full p-1 md:hidden"
+        className={clsx(
+          'glass-dock absolute z-40 grid grid-cols-4 gap-0.5 rounded-full p-1 md:hidden transition-[opacity,transform] duration-200 ease-out',
+          sidebarMobileOpen || settingsOpen || paletteOpen || inspectorMobileOpen
+            ? 'opacity-0 translate-y-4 pointer-events-none'
+            : 'opacity-100 translate-y-0',
+        )}
         style={{
           left: 'max(0.875rem, env(safe-area-inset-left))',
           right: 'max(0.875rem, env(safe-area-inset-right))',

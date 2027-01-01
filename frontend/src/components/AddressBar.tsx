@@ -124,7 +124,7 @@ export function AddressBar({
   return (
     <header
       className={clsx(
-        'relative z-20 flex shrink-0 items-center justify-between gap-1 sm:gap-2 bg-transparent h-[calc(3.25rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] md:h-14 md:pt-0',
+        'relative z-20 flex shrink-0 items-center justify-between gap-1 sm:gap-2 bg-transparent h-[calc(3.25rem+env(safe-area-inset-top)+0.75rem)] pt-[calc(env(safe-area-inset-top)+0.75rem)] md:h-14 md:pt-0',
         hasSubToolbar ? 'md:glass-divider-b' : 'glass-divider-b',
       )}
       style={{
@@ -141,7 +141,7 @@ export function AddressBar({
             else onHome();
           }}
           className="sm:hidden absolute left-1/2 -translate-x-1/2 flex h-9 max-w-[48%] items-center justify-center gap-1.5 rounded-full px-3 text-[15.5px] font-semibold tracking-[-0.015em] text-ink active:opacity-70"
-          style={{ top: 'calc(env(safe-area-inset-top) + 0.5rem)' }}
+          style={{ top: 'calc(env(safe-area-inset-top) + 1.25rem)' }}
           aria-label={route.type === 'browse' ? `Edit path ${mobileTitle}` : mobileTitle}
         >
           <span className="truncate">{mobileTitle}</span>
@@ -152,7 +152,7 @@ export function AddressBar({
       )}
 
       {/* Left controls */}
-      <div className={clsx('flex shrink-0 items-center gap-0.5', editing && 'sm:flex hidden')}>
+      <div className={clsx('flex shrink-0 items-center gap-2', editing && 'sm:flex hidden')}>
         <button onClick={onOpenMobileMenu} className={clsx(iconBtn(), 'md:hidden')} aria-label="Open menu">
           <List size={20} weight="bold" />
         </button>

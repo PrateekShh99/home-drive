@@ -23,7 +23,15 @@ import {
   getDriveLink,
 } from '../lib/settings';
 import { useIsDarkTheme } from '../lib/theme';
-import type { AppSettings, DriveInfo, EntryInfo, SortDir, SortField, ViewMode } from '../lib/types';
+import type {
+  AppSettings,
+  DriveInfo,
+  EntryInfo,
+  FolderBlueprint,
+  SortDir,
+  SortField,
+  ViewMode,
+} from '../lib/types';
 import { FileIcon } from './FileIcon';
 
 type GridDensity = 'compact' | 'comfortable' | 'large';
@@ -42,6 +50,7 @@ interface ExplorerViewProps {
   multiSelectMode?: boolean;
   activeDrive?: DriveInfo | null;
   settings?: AppSettings;
+  folderBlueprint?: FolderBlueprint;
   onSort: (field: SortField) => void;
   onSelect: (entry: EntryInfo, multi?: boolean) => void;
   onOpen: (entry: EntryInfo) => void;
@@ -67,6 +76,29 @@ const GRID_DENSITY_STYLES: Record<GridDensity, { cols: string; icon: number; lab
     label: 'text-[13.5px]',
   },
 };
+
+const PORTRAIT_DENSITY_COLS: Record<GridDensity, string> = {
+  compact: '[grid-template-columns:repeat(auto-fill,minmax(108px,1fr))] gap-x-3 gap-y-4',
+  comfortable: '[grid-template-columns:repeat(auto-fill,minmax(132px,1fr))] gap-x-4 gap-y-6',
+  large: '[grid-template-columns:repeat(auto-fill,minmax(168px,1fr))] gap-x-5 gap-y-7',
+};
+
+const SQUARE_DENSITY_COLS: Record<GridDensity, string> = {
+  compact: '[grid-template-columns:repeat(auto-fill,minmax(112px,1fr))] gap-x-3 gap-y-4',
+  comfortable: '[grid-template-columns:repeat(auto-fill,minmax(144px,1fr))] gap-x-4 gap-y-6',
+  large: '[grid-template-columns:repeat(auto-fill,minmax(184px,1fr))] gap-x-5 gap-y-7',
+};
+
+function getExtChipColor(ext: string): string {
+  const e = ext.toLowerCase();
+  if (e === 'pdf') return '#e11d48';
+  if (e === 'md' || e === 'mdx' || e === 'markdown') return '#3b82f6';
+  if (e === 'csv' || e === 'tsv' || e === 'xls' || e === 'xlsx' || e === 'ods') return '#10b981';
+  if (e === 'doc' || e === 'docx' || e === 'odt' || e === 'rtf') return '#2563eb';
+  if (e === 'epub' || e === 'mobi' || e === 'azw3' || e === 'cbz') return '#8b5cf6';
+  if (e === 'zip' || e === 'rar' || e === '7z' || e === 'tar' || e === 'gz') return '#f59e0b';
+  return '#64748b';
+}
 
 const MEDIA_DENSITY_COLS: Record<GridDensity, string> = {
   compact: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 xl:grid-cols-8 gap-1.5',
@@ -100,22 +132,31 @@ const CardMedia = memo(function CardMedia({
   enabled = true,
   colorFilter,
   fillSquare = false,
+  aspect = 'wide',
+  showAudioPlay = false,
 }: {
   entry: EntryInfo;
   iconSize: number;
   enabled?: boolean;
   colorFilter?: string;
   fillSquare?: boolean;
+  aspect?: 'wide' | 'portrait' | 'square';
+  showAudioPlay?: boolean;
 }) {
-  const isVisual = entry.kind === 'video' || entry.kind === 'image' || entry.kind === 'pdf' || entry.kind === 'audio';
+  const ext = (entry.extension || '').toLowerCase();
+  const isBookLike = ext === 'epub' || ext === 'cbz' || ext === 'pdf' || ext === 'mobi' || ext === 'azw3';
+  const isVisual =
+    entry.kind === 'video' ||
+    entry.kind === 'image' ||
+    entry.kind === 'pdf' ||
+    entry.kind === 'audio' ||
+    isBookLike;
   const canThumb = enabled && supportsThumbnail(entry.kind, entry.extension);
   const primarySrc = canThumb ? api.thumbUrl(entry.path, fillSquare ? 480 : 520) : null;
   const fallbackSrc =
     enabled &&
     entry.kind === 'image' &&
-    ['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg', 'ico', 'bmp', 'avif'].includes(
-      (entry.extension || '').toLowerCase(),
-    )
+    ['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg', 'ico', 'bmp', 'avif'].includes(ext)
       ? api.previewUrl(entry.path)
       : null;
 
@@ -139,14 +180,29 @@ const CardMedia = memo(function CardMedia({
     setLoadedSrc(null);
   };
 
+  const useBookFrame = loaded && !entry.isDir && (aspect === 'portrait' || aspect === 'square');
+  const aspectClass = fillSquare
+    ? 'h-full rounded-none'
+    : aspect === 'portrait'
+      ? 'aspect-[2/3] rounded-[10px]'
+      : aspect === 'square'
+        ? 'aspect-square rounded-[12px]'
+        : 'aspect-[16/10] rounded-[16px]';
+
+  // Only real video files (never series/folders!) or audio files in Music blueprint show Play badge
+  const showPlay =
+    (!entry.isDir && entry.kind === 'video') ||
+    (showAudioPlay && !entry.isDir && entry.kind === 'audio');
+
   return (
     <div
       className={clsx(
-        'relative flex w-full items-center justify-center overflow-hidden rounded-[16px] outline outline-1 -outline-offset-1 outline-white/10 light:outline-black/10',
-        fillSquare ? 'h-full rounded-none outline-none' : 'aspect-[16/10]',
+        'relative flex w-full items-center justify-center overflow-hidden',
+        aspectClass,
+        useBookFrame && 'book-cover-frame',
         loaded
-          ? 'bg-black/30 light:bg-black/5'
-          : 'bg-white/[0.045] light:bg-black/[0.035]',
+          ? 'bg-transparent'
+          : 'bg-white/[0.045] light:bg-black/[0.035] outline outline-1 -outline-offset-1 outline-white/10 light:outline-black/10',
       )}
     >
       <FileIcon
@@ -173,8 +229,8 @@ const CardMedia = memo(function CardMedia({
         />
       )}
 
-      {/* Play indicator sits neatly INSIDE the bottom-right corner of the frame */}
-      {entry.kind === 'video' && (
+      {/* Play indicator sits neatly INSIDE the bottom-right corner — never on folders/series */}
+      {showPlay && (
         <div className="pointer-events-none absolute bottom-2 right-2 flex size-7 items-center justify-center rounded-full bg-black/68 text-white shadow-sm ring-1 ring-white/20">
           <Play size={11} weight="fill" className="translate-x-[0.5px]" />
         </div>
@@ -198,7 +254,14 @@ const ListThumb = memo(function ListThumb({
   const [failed, setFailed] = useState(false);
 
   return (
-    <div className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-white/[0.04] light:bg-black/[0.04] outline outline-1 -outline-offset-1 outline-white/10 light:outline-black/10 pointer-events-none">
+    <div
+      className={clsx(
+        'relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] pointer-events-none',
+        loaded && !failed
+          ? 'bg-transparent'
+          : 'bg-white/[0.04] light:bg-black/[0.04] outline outline-1 -outline-offset-1 outline-white/10 light:outline-black/10',
+      )}
+    >
       <FileIcon
         kind={entry.kind}
         extension={entry.extension}
@@ -303,12 +366,16 @@ function ColumnView({
         return (
           <button
             key={item.path}
-            onClick={() => handleClick(item, colIndex)}
-            onDoubleClick={() => onOpen(item)}
+            onClick={() => {
+              if (item.isDir) {
+                void handleClick(item, colIndex);
+              } else {
+                onOpen(item);
+              }
+            }}
             onContextMenu={(e) => {
               e.preventDefault();
-              if (item.isDir) onContextOpen(item);
-              else onOpen(item);
+              onContextOpen(item);
             }}
             className={clsx(
               'flex h-11 sm:h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] transition-colors duration-150',
@@ -364,6 +431,7 @@ export function ExplorerView({
   multiSelectMode = false,
   activeDrive,
   settings,
+  folderBlueprint = 'files',
   onSort,
   onSelect,
   onOpen,
@@ -374,10 +442,10 @@ export function ExplorerView({
   const dark = useIsDarkTheme();
   const density = GRID_DENSITY_STYLES[gridDensity] ?? GRID_DENSITY_STYLES.comfortable;
 
+  // Right-click = preview/inspector pane; single left-click = open file / folder (multi-select via Ctrl/Cmd or Select toggle)
   const handleContextMenu = (entry: EntryInfo, e: React.MouseEvent) => {
     e.preventDefault();
-    if (entry.isDir) onContextOpen(entry);
-    else onOpen(entry);
+    onContextOpen(entry);
   };
 
   const handleItemClick = (entry: EntryInfo, e: React.MouseEvent) => {
@@ -385,10 +453,11 @@ export function ExplorerView({
       onSelect(entry, true);
       return;
     }
-    const multi = e.ctrlKey || e.metaKey;
-    const isTouchLayout = window.innerWidth < 1024;
-    if (isTouchLayout && !multi) onOpen(entry);
-    else onSelect(entry, multi);
+    if (e.ctrlKey || e.metaKey) {
+      onSelect(entry, true);
+    } else {
+      onOpen(entry);
+    }
   };
 
   if (loading) return <LoadingSkeleton viewMode={viewMode} gridDensity={gridDensity} />;
@@ -475,57 +544,117 @@ export function ExplorerView({
     );
   }
 
-  if (viewMode === 'media') {
+  const effectiveViewMode: ViewMode =
+    viewMode === 'grid' && folderBlueprint === 'photos'
+      ? 'media'
+      : viewMode === 'grid' && folderBlueprint === 'docs'
+        ? 'list'
+        : viewMode;
+  const isDocsBlueprint = folderBlueprint === 'docs' && viewMode === 'grid';
+
+  if (effectiveViewMode === 'media') {
+    const dirEntries = folderBlueprint === 'photos' ? entries.filter((e) => e.isDir) : [];
+    const fileEntries = folderBlueprint === 'photos' ? entries.filter((e) => !e.isDir) : entries;
     return (
-      <div className="scroll-smooth-touch h-full overflow-y-auto px-3 pt-2 pb-28 md:p-4 md:pb-8">
-        <div className={clsx('grid', MEDIA_DENSITY_COLS[gridDensity] ?? MEDIA_DENSITY_COLS.comfortable)}>
-          {entries.map((entry) => {
-            const selected = selectedPaths.has(entry.path);
-            return (
-              <div
-                key={entry.path}
-                onClick={(e) => handleItemClick(entry, e)}
-                onDoubleClick={() => {
-                  if (!multiSelectMode) onOpen(entry);
-                }}
-                onContextMenu={(e) => handleContextMenu(entry, e)}
-                className={clsx(
-                  'cv-grid-item group relative aspect-square cursor-pointer overflow-hidden rounded-[16px] outline outline-1 -outline-offset-1',
-                  selected ? 'outline-2 outline-accent' : 'outline-white/10 light:outline-black/10',
-                )}
-              >
-                <CardMedia
-                  entry={entry}
-                  iconSize={42}
-                  fillSquare
-                  enabled={thumbnailsEnabled}
-                  colorFilter={entry.isDir ? getFolderColorFilter(entry.path, folderColors) : undefined}
-                />
-                {multiSelectMode ? (
-                  <div className="absolute top-2 left-2 z-10">
-                    <SelectBadge selected={selected} />
+      <div className="scroll-smooth-touch h-full overflow-y-auto px-3 pt-2 pb-28 md:p-4 md:pb-8 space-y-5">
+        {dirEntries.length > 0 && (
+          <div className={clsx('grid', density.cols)}>
+            {dirEntries.map((entry) => {
+              const selected = selectedPaths.has(entry.path);
+              return (
+                <div
+                  key={entry.path}
+                  onClick={(e) => handleItemClick(entry, e)}
+                  onContextMenu={(e) => handleContextMenu(entry, e)}
+                  className={clsx(
+                    'cv-grid-item group relative self-start flex flex-col gap-2 rounded-[20px] p-1.5 cursor-pointer select-none transition-colors duration-150',
+                    selected
+                      ? 'bg-accent/[0.14] ring-1 ring-inset ring-accent/50'
+                      : 'hover:bg-white/[0.04] light:hover:bg-black/[0.025]',
+                  )}
+                >
+                  <div className="relative w-full">
+                    <CardMedia
+                      entry={entry}
+                      iconSize={density.icon}
+                      aspect="wide"
+                      enabled={thumbnailsEnabled}
+                      colorFilter={getFolderColorFilter(entry.path, folderColors)}
+                    />
+                    {multiSelectMode ? (
+                      <div className="absolute top-2 left-2 z-10">
+                        <SelectBadge selected={selected} />
+                      </div>
+                    ) : (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onContextOpen(entry);
+                        }}
+                        className="absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-full bg-black/58 light:bg-white/85 text-white light:text-slate-800 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/80 light:hover:bg-white transition-opacity duration-150"
+                        aria-label="Item options"
+                      >
+                        <DotsThree size={15} weight="bold" />
+                      </button>
+                    )}
                   </div>
-                ) : (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onContextOpen(entry);
-                    }}
-                    className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-black/62 text-white/95 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/82 transition-opacity duration-150"
-                    aria-label="Item options"
-                  >
-                    <DotsThree size={15} weight="bold" />
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                  <div className="px-1 pb-0.5">
+                    <div className={clsx('text-ink line-clamp-2 [overflow-wrap:anywhere] leading-[1.3] font-medium', density.label, selected && 'font-semibold')}>
+                      {formatEntryLabel(entry.name, true, showExtensions)}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {fileEntries.length > 0 && (
+          <div className={clsx('grid', MEDIA_DENSITY_COLS[gridDensity] ?? MEDIA_DENSITY_COLS.comfortable)}>
+            {fileEntries.map((entry) => {
+              const selected = selectedPaths.has(entry.path);
+              return (
+                <div
+                  key={entry.path}
+                  onClick={(e) => handleItemClick(entry, e)}
+                  onContextMenu={(e) => handleContextMenu(entry, e)}
+                  className={clsx(
+                    'cv-grid-item group relative aspect-square cursor-pointer overflow-hidden rounded-[16px]',
+                    selected && 'outline outline-2 -outline-offset-2 outline-accent',
+                  )}
+                >
+                  <CardMedia
+                    entry={entry}
+                    iconSize={42}
+                    fillSquare
+                    enabled={thumbnailsEnabled}
+                    colorFilter={entry.isDir ? getFolderColorFilter(entry.path, folderColors) : undefined}
+                  />
+                  {multiSelectMode ? (
+                    <div className="absolute top-2 left-2 z-10">
+                      <SelectBadge selected={selected} />
+                    </div>
+                  ) : (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onContextOpen(entry);
+                      }}
+                      className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-black/62 text-white/95 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/82 transition-opacity duration-150"
+                      aria-label="Item options"
+                    >
+                      <DotsThree size={15} weight="bold" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   }
 
-  if (viewMode === 'list') {
+  if (effectiveViewMode === 'list') {
     const sortIcon = (field: SortField) => {
       if (sortField !== field) return null;
       return sortDir === 'asc' ? <ArrowUp size={11} weight="bold" /> : <ArrowDown size={11} weight="bold" />;
@@ -556,9 +685,6 @@ export function ExplorerView({
               <div
                 key={entry.path}
                 onClick={(e) => handleItemClick(entry, e)}
-                onDoubleClick={() => {
-                  if (!multiSelectMode) onOpen(entry);
-                }}
                 onContextMenu={(e) => handleContextMenu(entry, e)}
                 className={clsx(
                   'cv-list-item grid min-h-[60px] sm:h-12 grid-cols-[1fr_40px] sm:grid-cols-[minmax(220px,1.9fr)_120px_90px_88px_36px] items-center gap-3 rounded-2xl px-3 py-1.5 cursor-pointer transition-colors duration-150',
@@ -569,11 +695,20 @@ export function ExplorerView({
               >
                 <div className="flex min-w-0 items-center gap-3">
                   {multiSelectMode && <SelectBadge selected={isSelected} />}
-                  <ListThumb
-                    entry={entry}
-                    enabled={thumbnailsEnabled}
-                    colorFilter={entry.isDir ? getFolderColorFilter(entry.path, folderColors) : undefined}
-                  />
+                  {isDocsBlueprint && !entry.isDir && entry.extension ? (
+                    <span
+                      className="flex size-9 shrink-0 items-center justify-center rounded-[10px] text-[9.5px] font-extrabold uppercase tracking-[0.04em] text-white"
+                      style={{ backgroundColor: getExtChipColor(entry.extension) }}
+                    >
+                      {entry.extension.slice(0, 4)}
+                    </span>
+                  ) : (
+                    <ListThumb
+                      entry={entry}
+                      enabled={thumbnailsEnabled}
+                      colorFilter={entry.isDir ? getFolderColorFilter(entry.path, folderColors) : undefined}
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="text-ink truncate text-[14px] sm:text-[13.5px] font-medium">
@@ -627,79 +762,134 @@ export function ExplorerView({
     );
   }
 
-  return (
-    <div className="scroll-smooth-touch h-full overflow-y-auto px-3.5 pt-2.5 pb-28 sm:px-6 sm:pt-4 md:pb-8">
-      <div className={clsx('grid', density.cols)}>
-        {entries.map((entry) => {
-          const selected = selectedPaths.has(entry.path);
-          const subtitle = entry.isDir
-            ? null
-            : [entry.sizeBytes > 0 ? formatBytes(entry.sizeBytes) : null, entry.extension ? entry.extension.toUpperCase() : null]
-                .filter(Boolean)
-                .join(' · ');
+  const fileAspect: 'wide' | 'portrait' | 'square' =
+    folderBlueprint === 'books' || folderBlueprint === 'movies-poster'
+      ? 'portrait'
+      : folderBlueprint === 'music'
+        ? 'square'
+        : 'wide';
+  const fileColsClass =
+    fileAspect === 'portrait'
+      ? PORTRAIT_DENSITY_COLS[gridDensity] ?? PORTRAIT_DENSITY_COLS.comfortable
+      : fileAspect === 'square'
+        ? SQUARE_DENSITY_COLS[gridDensity] ?? SQUARE_DENSITY_COLS.comfortable
+        : density.cols;
 
-          return (
-            <div
-              key={entry.path}
-              onClick={(e) => handleItemClick(entry, e)}
-              onDoubleClick={() => {
-                if (!multiSelectMode) onOpen(entry);
-              }}
-              onContextMenu={(e) => handleContextMenu(entry, e)}
-              className={clsx(
-                'cv-grid-item group relative self-start flex flex-col gap-2 rounded-[20px] p-1.5 cursor-pointer select-none transition-colors duration-150',
-                selected
-                  ? 'bg-accent/[0.14] ring-1 ring-inset ring-accent/50'
-                  : 'hover:bg-white/[0.04] light:hover:bg-black/[0.025]',
-              )}
-            >
-              <div className="relative w-full">
-                <CardMedia
-                  entry={entry}
-                  iconSize={density.icon}
-                  enabled={thumbnailsEnabled}
-                  colorFilter={entry.isDir ? getFolderColorFilter(entry.path, folderColors) : undefined}
-                />
+  const renderGridCard = (entry: EntryInfo, aspect: 'wide' | 'portrait' | 'square') => {
+    const selected = selectedPaths.has(entry.path);
+    const subtitle = entry.isDir
+      ? null
+      : [entry.sizeBytes > 0 ? formatBytes(entry.sizeBytes) : null, entry.extension ? entry.extension.toUpperCase() : null]
+          .filter(Boolean)
+          .join(' · ');
 
-                {multiSelectMode ? (
-                  <div className="absolute top-2 left-2 z-10">
-                    <SelectBadge selected={selected} />
-                  </div>
-                ) : (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onContextOpen(entry);
-                    }}
-                    className="absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-full bg-black/58 light:bg-white/85 text-white light:text-slate-800 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/80 light:hover:bg-white transition-opacity duration-150"
-                    aria-label="Item options"
-                  >
-                    <DotsThree size={15} weight="bold" />
-                  </button>
-                )}
-              </div>
+    return (
+      <div
+        key={entry.path}
+        onClick={(e) => handleItemClick(entry, e)}
+        onContextMenu={(e) => handleContextMenu(entry, e)}
+        className={clsx(
+          'cv-grid-item group relative self-start flex flex-col gap-2 rounded-[20px] p-1.5 cursor-pointer select-none transition-colors duration-150',
+          selected
+            ? 'bg-accent/[0.14] ring-1 ring-inset ring-accent/50'
+            : 'hover:bg-white/[0.04] light:hover:bg-black/[0.025]',
+        )}
+      >
+        <div className="relative w-full">
+          <CardMedia
+            entry={entry}
+            iconSize={density.icon}
+            aspect={aspect}
+            showAudioPlay={folderBlueprint === 'music'}
+            enabled={thumbnailsEnabled}
+            colorFilter={entry.isDir ? getFolderColorFilter(entry.path, folderColors) : undefined}
+          />
 
-              <div className="px-1 pb-0.5 space-y-0.5">
-                <div
-                  className={clsx(
-                    'text-ink line-clamp-2 break-words leading-[1.3] font-medium',
-                    density.label,
-                    selected && 'font-semibold',
-                  )}
-                >
-                  {formatEntryLabel(entry.name, entry.isDir, showExtensions)}
-                </div>
-
-                {subtitle && (
-                  <div className="text-ink-faint text-[11px] tabular-nums leading-tight">
-                    {subtitle}
-                  </div>
-                )}
-              </div>
+          {multiSelectMode ? (
+            <div className="absolute top-2 left-2 z-10">
+              <SelectBadge selected={selected} />
             </div>
-          );
-        })}
+          ) : (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onContextOpen(entry);
+              }}
+              className="absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-full bg-black/58 light:bg-white/85 text-white light:text-slate-800 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/80 light:hover:bg-white transition-opacity duration-150"
+              aria-label="Item options"
+            >
+              <DotsThree size={15} weight="bold" />
+            </button>
+          )}
+        </div>
+
+        <div className="px-1 pb-0.5 space-y-0.5">
+          <div
+            className={clsx(
+              'text-ink line-clamp-2 [overflow-wrap:anywhere] leading-[1.3] font-medium',
+              density.label,
+              selected && 'font-semibold',
+            )}
+          >
+            {formatEntryLabel(entry.name, entry.isDir, showExtensions)}
+          </div>
+
+          {subtitle && (
+            <div className="text-ink-faint text-[11px] tabular-nums leading-tight">
+              {subtitle}
+            </div>
+          )}
+        </div>
       </div>
+    );
+  };
+
+  // Blueprint layouts apply to FILES only — folders always keep their normal 16:10 grid.
+  const separateFolders = fileAspect !== 'wide';
+  const dirEntries = separateFolders ? entries.filter((e) => e.isDir) : [];
+  const fileEntries = separateFolders ? entries.filter((e) => !e.isDir) : entries;
+  const sectionLabel =
+    folderBlueprint === 'books'
+      ? 'Books'
+      : folderBlueprint === 'music'
+        ? 'Tracks'
+        : 'Files';
+
+  return (
+    <div className="scroll-smooth-touch h-full overflow-y-auto px-3.5 pt-3.5 pb-28 sm:px-6 sm:pt-4 md:pb-8">
+      {separateFolders ? (
+        <div className="space-y-6">
+          {dirEntries.length > 0 && (
+            <section className="space-y-2.5">
+              {fileEntries.length > 0 && (
+                <div className="text-ink-faint px-1.5 text-[10.5px] font-semibold uppercase tracking-[0.07em]">
+                  Folders
+                </div>
+              )}
+              <div className={clsx('grid', density.cols)}>
+                {dirEntries.map((entry) => renderGridCard(entry, 'wide'))}
+              </div>
+            </section>
+          )}
+
+          {fileEntries.length > 0 && (
+            <section className="space-y-2.5">
+              {dirEntries.length > 0 && (
+                <div className="text-ink-faint px-1.5 text-[10.5px] font-semibold uppercase tracking-[0.07em]">
+                  {sectionLabel}
+                </div>
+              )}
+              <div className={clsx('grid', fileColsClass)}>
+                {fileEntries.map((entry) => renderGridCard(entry, fileAspect))}
+              </div>
+            </section>
+          )}
+        </div>
+      ) : (
+        <div className={clsx('grid', density.cols)}>
+          {entries.map((entry) => renderGridCard(entry, 'wide'))}
+        </div>
+      )}
     </div>
   );
 }

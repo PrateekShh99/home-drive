@@ -162,6 +162,15 @@ export interface CloudConnection {
   rcloneRemote?: string | null;
 }
 
+export type FolderBlueprint =
+  | 'files'
+  | 'books'
+  | 'movies'
+  | 'movies-poster'
+  | 'music'
+  | 'photos'
+  | 'docs';
+
 export interface AppSettings {
   deviceName?: string | null;
   driveAliases: Record<string, string>;
@@ -169,6 +178,7 @@ export interface AppSettings {
   driveLinks: Record<string, string>;
   mediaRoots: string[];
   cloudConnections?: CloudConnection[];
+  folderBlueprints?: Record<string, FolderBlueprint>;
   defaultView?: ViewMode | null;
   defaultSort?: SortField | null;
   defaultSortDir?: SortDir | null;

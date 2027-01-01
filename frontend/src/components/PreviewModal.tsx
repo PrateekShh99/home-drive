@@ -526,7 +526,7 @@ export function PreviewModal({
   return (
     <div
       className={clsx(
-        'preview-backdrop fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 px-2.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-5 bg-black/84 light:bg-slate-900/45',
+        'preview-backdrop fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 px-2.5 sm:px-5 pt-[max(1rem,calc(env(safe-area-inset-top)+0.75rem))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-5 bg-black/84 light:bg-slate-900/45',
         shown ? 'opacity-100' : 'opacity-0 pointer-events-none',
       )}
       onClick={onClose}
@@ -535,8 +535,11 @@ export function PreviewModal({
       <div
         className={clsx(
           'preview-header glass-dock z-20 flex w-full max-w-4xl shrink-0 items-center justify-between gap-2 rounded-full px-2 py-1.5 pl-3.5',
-          shown ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 -translate-y-2 scale-[0.96]',
+          shown ? 'opacity-100' : 'opacity-0',
         )}
+        style={{
+          transform: shown ? 'translate3d(0, 0, 0) scale(1)' : 'translate3d(0, -10px, 0) scale(0.96)',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex min-w-0 items-center gap-2.5">
@@ -590,8 +593,11 @@ export function PreviewModal({
       <div
         className={clsx(
           'preview-stage relative flex min-h-0 w-full flex-1 items-center justify-center px-0 sm:px-14',
-          shown ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-3 scale-[0.94]',
+          shown ? 'opacity-100' : 'opacity-0',
         )}
+        style={{
+          transform: shown ? 'translate3d(0, 0, 0) scale(1)' : 'translate3d(0, 14px, 0) scale(0.94)',
+        }}
         onTouchStart={onStageTouchStart}
         onTouchEnd={onStageTouchEnd}
       >

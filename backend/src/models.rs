@@ -178,6 +178,8 @@ pub struct AppSettings {
     pub media_roots: Vec<String>,
     /// User-configured cloud links & rclone remotes
     pub cloud_connections: Vec<CloudConnection>,
+    /// Normalized folder path -> layout blueprint ("files" | "books" | "movies" | "movies-poster" | "music" | "photos" | "docs")
+    pub folder_blueprints: HashMap<String, String>,
     pub default_view: Option<String>,
     pub default_sort: Option<String>,
     pub default_sort_dir: Option<String>,
