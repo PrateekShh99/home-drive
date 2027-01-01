@@ -37,8 +37,9 @@ export function applyTheme(theme: SdTheme) {
     }
     el.style.colorScheme = 'dark';
   }
-  const themeColor = document.querySelector('meta[name="theme-color"]');
-  if (themeColor) themeColor.setAttribute('content', meta.barColor);
+  document.querySelectorAll('meta[name="theme-color"]').forEach((tag) => {
+    tag.setAttribute('content', meta.barColor);
+  });
   const statusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
   if (statusBar) statusBar.setAttribute('content', 'black-translucent');
   localStorage.setItem('spacedock_theme', theme);

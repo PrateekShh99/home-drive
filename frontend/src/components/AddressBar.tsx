@@ -118,7 +118,13 @@ export function AddressBar({
         : pageTitle || 'Files';
 
   return (
-    <header className="glass-divider-b flex shrink-0 items-center gap-1 sm:gap-2 px-2 sm:px-4 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] md:h-14 md:pt-0">
+    <header
+      className="glass-divider-b relative z-20 flex shrink-0 items-center gap-1 sm:gap-2 bg-[var(--color-app)]/88 md:bg-transparent h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] md:h-14 md:pt-0"
+      style={{
+        paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+      }}
+    >
       <button onClick={onOpenMobileMenu} className={clsx(iconBtn(), 'md:hidden')} aria-label="Open menu">
         <List size={19} weight="bold" />
       </button>

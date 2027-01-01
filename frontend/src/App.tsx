@@ -698,10 +698,16 @@ export default function App() {
           </div>
         )}
 
-        {/* Secondary Toolbar — tailored per route & clean on iPhone */}
-        {activeRoute.type !== 'home' && (
-          <div className="glass-divider-b relative flex h-12 shrink-0 items-center justify-between gap-2 px-3 sm:px-4">
-            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+        {/* Secondary Toolbar — hidden on Home & unmounted cloud drives; safe-area padded on landscape iPhone */}
+        {activeRoute.type !== 'home' && !(activeRoute.type === 'browse' && activeDrive?.isCloud && activeDrive.isMounted === false && displayedEntries.length === 0) && (
+          <div
+            className="glass-divider-b relative z-10 flex h-12 shrink-0 items-center justify-between gap-1.5 sm:gap-2 bg-[var(--color-app)]/78 md:bg-transparent"
+            style={{
+              paddingLeft: 'max(0.625rem, env(safe-area-inset-left))',
+              paddingRight: 'max(0.625rem, env(safe-area-inset-right))',
+            }}
+          >
+            <div className="no-scrollbar flex min-w-0 items-center gap-1 sm:gap-1.5 overflow-x-auto">
               {activeRoute.type === 'browse' && (
                 <>
                   {/* Desktop Upload (iPhone already has Upload in the bottom dock!) */}
@@ -752,7 +758,7 @@ export default function App() {
                       key={val}
                       onClick={() => setMediaFilter(val)}
                       className={clsx(
-                        'h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors',
+                        'h-8 shrink-0 rounded-full px-2.5 sm:px-3 text-[11.5px] sm:text-xs font-medium transition-colors',
                         mediaFilter === val
                           ? 'bg-accent text-white'
                           : 'bg-white/[0.05] light:bg-black/[0.04] text-ink-dull hover:text-ink',
@@ -1097,16 +1103,23 @@ export default function App() {
         </div>
       )}
 
-      {/* Floating Apple-style iPhone Glass Capsule Dock */}
+      {/* Scroll-edge fade scrim behind floating dock (iOS 26 / apple-design §12 — prevents content crashing into tab icons) */}
+      <div className="dock-scrim pointer-events-none fixed inset-x-0 bottom-0 z-30 h-28 md:hidden" />
+
+      {/* Floating Apple-style iPhone Glass Capsule Dock (concentric rounded-full inside rounded-full) */}
       <nav
-        className="glass-dock fixed inset-x-3 z-40 grid grid-cols-4 rounded-full p-1 md:hidden"
-        style={{ bottom: 'max(0.625rem, env(safe-area-inset-bottom))' }}
+        className="glass-dock fixed z-40 grid grid-cols-4 gap-0.5 rounded-full p-1 md:hidden"
+        style={{
+          left: 'max(0.75rem, env(safe-area-inset-left))',
+          right: 'max(0.75rem, env(safe-area-inset-right))',
+          bottom: 'max(0.625rem, env(safe-area-inset-bottom))',
+        }}
       >
         <button
           onClick={() => navigate({ type: 'home' })}
           className={clsx(
-            'flex h-12 flex-col items-center justify-center gap-0.5 rounded-2xl text-[10px] font-medium transition-colors active:scale-95',
-            activeRoute.type === 'home' ? 'bg-accent/16 text-accent' : 'text-ink-dull',
+            'flex h-[50px] flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95',
+            activeRoute.type === 'home' ? 'bg-accent/18 text-accent' : 'text-ink-dull',
           )}
         >
           <House size={19} weight={activeRoute.type === 'home' ? 'fill' : 'bold'} />
@@ -1115,8 +1128,8 @@ export default function App() {
         <button
           onClick={() => navigate({ type: 'media' })}
           className={clsx(
-            'flex h-12 flex-col items-center justify-center gap-0.5 rounded-2xl text-[10px] font-medium transition-colors active:scale-95',
-            activeRoute.type === 'media' ? 'bg-accent/16 text-accent' : 'text-ink-dull',
+            'flex h-[50px] flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95',
+            activeRoute.type === 'media' ? 'bg-accent/18 text-accent' : 'text-ink-dull',
           )}
         >
           <FilmStrip size={19} weight={activeRoute.type === 'media' ? 'fill' : 'bold'} />
@@ -1124,14 +1137,14 @@ export default function App() {
         </button>
         <button
           onClick={() => fileInputRef.current?.click()}
-          className="text-ink-dull hover:text-ink flex h-12 flex-col items-center justify-center gap-0.5 rounded-2xl text-[10px] font-medium transition-colors active:scale-95"
+          className="text-ink-dull flex h-[50px] flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95"
         >
           <UploadSimple size={19} weight="bold" />
           <span>Upload</span>
         </button>
         <button
           onClick={() => setPaletteOpen(true)}
-          className="text-ink-dull hover:text-ink flex h-12 flex-col items-center justify-center gap-0.5 rounded-2xl text-[10px] font-medium transition-colors active:scale-95"
+          className="text-ink-dull flex h-[50px] flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95"
         >
           <MagnifyingGlass size={19} weight="bold" />
           <span>Search</span>
