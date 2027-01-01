@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { formatBytes } from '../lib/format';
 import { sdIcons } from '../lib/sdIcons';
-import { getDriveAlias, isDriveHidden } from '../lib/settings';
+import { getDriveAlias, getEntryDisplayName, isDriveHidden } from '../lib/settings';
 import { useIsDarkTheme } from '../lib/theme';
 import type { AppSettings, DriveInfo, EntryInfo, TabRoute } from '../lib/types';
 import { FileIcon } from './FileIcon';
@@ -168,7 +168,7 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="no-scrollbar flex-1 overflow-y-auto p-2">
+        <div className="no-scrollbar scroll-smooth-touch flex-1 overflow-y-auto p-2">
           {!query.trim() && kind === 'all' ? (
             <div className="space-y-0.5 p-1">
               <div className="text-ink-faint px-2.5 py-1.5 text-[10.5px] font-semibold uppercase tracking-[0.07em]">
@@ -220,7 +220,9 @@ export function CommandPalette({
                 >
                   <FileIcon kind={entry.kind} extension={entry.extension} size={24} />
                   <div className="min-w-0 flex-1">
-                    <div className="text-ink truncate text-[13.5px] font-medium">{entry.name}</div>
+                    <div className="text-ink truncate text-[13.5px] font-medium">
+                      {getEntryDisplayName(entry.path, entry.name, drives, settings)}
+                    </div>
                     <div className="text-ink-faint truncate font-mono text-[10.5px]">{entry.path}</div>
                   </div>
                   <span className="text-ink-dull shrink-0 text-[11px] tabular-nums">

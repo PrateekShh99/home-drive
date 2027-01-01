@@ -2,8 +2,9 @@ import { CaretRight, Lock, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { sdIcons } from '../lib/sdIcons';
+import { getDriveAlias } from '../lib/settings';
 import { useIsDarkTheme } from '../lib/theme';
-import type { DriveInfo, EntryInfo } from '../lib/types';
+import type { AppSettings, DriveInfo, EntryInfo } from '../lib/types';
 
 export function TextPromptModal({
   open,
@@ -52,7 +53,7 @@ export function TextPromptModal({
       >
         <div className="flex items-center justify-between">
           <h3 className="text-ink text-[15px] font-semibold">{title}</h3>
-          <button type="button" onClick={onClose} className="text-ink-dull hover:text-ink flex size-8 items-center justify-center rounded-full">
+          <button type="button" onClick={onClose} aria-label="Close" className="text-ink-dull hover:text-ink flex size-8 items-center justify-center rounded-full">
             <X size={16} weight="bold" />
           </button>
         </div>
@@ -140,12 +141,14 @@ export function ConfirmDeleteModal({
 export function TransferModal({
   mode,
   drives,
+  settings,
   sources,
   onClose,
   onConfirm,
 }: {
   mode: 'move' | 'copy' | null;
   drives: DriveInfo[];
+  settings?: AppSettings;
   sources: string[];
   onClose: () => void;
   onConfirm: (destination: string) => Promise<void>;
@@ -200,7 +203,7 @@ export function TransferModal({
           <h3 className="text-ink text-[15px] font-semibold capitalize">
             {mode} {sources.length} {sources.length === 1 ? 'item' : 'items'}
           </h3>
-          <button onClick={onClose} className="text-ink-dull hover:text-ink flex size-8 items-center justify-center rounded-full">
+          <button onClick={onClose} aria-label="Close" className="text-ink-dull hover:text-ink flex size-8 items-center justify-center rounded-full">
             <X size={16} weight="bold" />
           </button>
         </div>
@@ -209,7 +212,7 @@ export function TransferModal({
           {browsePath || 'Select destination drive…'}
         </div>
 
-        <div className="no-scrollbar min-h-[220px] flex-1 space-y-0.5 overflow-y-auto p-2">
+        <div className="no-scrollbar scroll-smooth-touch min-h-[220px] flex-1 space-y-0.5 overflow-y-auto p-2">
           {!browsePath ? (
             drives.map((d) => (
               <button
@@ -218,7 +221,7 @@ export function TransferModal({
                 className="text-ink hover:bg-white/[0.06] light:hover:bg-black/[0.04] flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm"
               >
                 <img src={d.isCloud ? sdIcons.drive(dark) : sdIcons.hdd(dark)} alt="" className="size-5 shrink-0 object-contain" />
-                <span className="flex-1 truncate">{d.label}</span>
+                <span className="flex-1 truncate">{settings ? getDriveAlias(d, settings) : d.label}</span>
                 <CaretRight size={13} weight="bold" className="text-ink-faint" />
               </button>
             ))

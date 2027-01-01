@@ -602,6 +602,10 @@ export default function App() {
   const thumbsEnabled = activeDrive ? activeDrive.thumbnailsEnabled : true;
   const showInspectorEntry = activeRoute.type === 'home' ? null : inspectorEntry;
 
+  const hasSubToolbar =
+    activeRoute.type !== 'home' &&
+    !(activeRoute.type === 'browse' && activeDrive?.isCloud && activeDrive.isMounted === false && displayedEntries.length === 0);
+
   return (
     /* h-[100dvh] keeps iPhone Safari's dynamic address bar from overlapping the floating dock */
     <div
@@ -657,6 +661,7 @@ export default function App() {
           canUp={activeRoute.type !== 'home'}
           loading={loading}
           pageTitle={pageTitle}
+          hasSubToolbar={hasSubToolbar}
           driveAliasForMount={driveAliasForMount}
           onBack={goBack}
           onForward={goForward}
@@ -698,13 +703,13 @@ export default function App() {
           </div>
         )}
 
-        {/* Secondary Toolbar — hidden on Home & unmounted cloud drives; safe-area padded on landscape iPhone */}
-        {activeRoute.type !== 'home' && !(activeRoute.type === 'browse' && activeDrive?.isCloud && activeDrive.isMounted === false && displayedEntries.length === 0) && (
+        {/* Secondary Toolbar — space-separated on mobile (no stacked double border lines!) */}
+        {hasSubToolbar && (
           <div
-            className="glass-divider-b relative z-10 flex h-12 shrink-0 items-center justify-between gap-1.5 sm:gap-2 bg-[var(--color-app)]/78 md:bg-transparent"
+            className="relative z-10 flex h-11 md:h-12 shrink-0 items-center justify-between gap-1.5 sm:gap-2 md:glass-divider-b"
             style={{
-              paddingLeft: 'max(0.625rem, env(safe-area-inset-left))',
-              paddingRight: 'max(0.625rem, env(safe-area-inset-right))',
+              paddingLeft: 'max(0.875rem, env(safe-area-inset-left))',
+              paddingRight: 'max(0.875rem, env(safe-area-inset-right))',
             }}
           >
             <div className="no-scrollbar flex min-w-0 items-center gap-1 sm:gap-1.5 overflow-x-auto">
@@ -1103,22 +1108,22 @@ export default function App() {
         </div>
       )}
 
-      {/* Scroll-edge fade scrim behind floating dock (iOS 26 / apple-design §12 — prevents content crashing into tab icons) */}
-      <div className="dock-scrim pointer-events-none fixed inset-x-0 bottom-0 z-30 h-28 md:hidden" />
+      {/* Compact soft scroll-edge fade behind floating dock */}
+      <div className="dock-scrim pointer-events-none fixed inset-x-0 bottom-0 z-30 h-22 md:hidden" />
 
-      {/* Floating Apple-style iPhone Glass Capsule Dock (concentric rounded-full inside rounded-full) */}
+      {/* Floating Apple-style iPhone Glass Capsule Dock */}
       <nav
         className="glass-dock fixed z-40 grid grid-cols-4 gap-0.5 rounded-full p-1 md:hidden"
         style={{
-          left: 'max(0.75rem, env(safe-area-inset-left))',
-          right: 'max(0.75rem, env(safe-area-inset-right))',
-          bottom: 'max(0.625rem, env(safe-area-inset-bottom))',
+          left: 'max(0.875rem, env(safe-area-inset-left))',
+          right: 'max(0.875rem, env(safe-area-inset-right))',
+          bottom: 'max(0.5rem, env(safe-area-inset-bottom))',
         }}
       >
         <button
           onClick={() => navigate({ type: 'home' })}
           className={clsx(
-            'flex h-[50px] flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95',
+            'flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95',
             activeRoute.type === 'home' ? 'bg-accent/18 text-accent' : 'text-ink-dull',
           )}
         >
@@ -1128,7 +1133,7 @@ export default function App() {
         <button
           onClick={() => navigate({ type: 'media' })}
           className={clsx(
-            'flex h-[50px] flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95',
+            'flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95',
             activeRoute.type === 'media' ? 'bg-accent/18 text-accent' : 'text-ink-dull',
           )}
         >
@@ -1137,14 +1142,14 @@ export default function App() {
         </button>
         <button
           onClick={() => fileInputRef.current?.click()}
-          className="text-ink-dull flex h-[50px] flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95"
+          className="text-ink-dull flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95"
         >
           <UploadSimple size={19} weight="bold" />
           <span>Upload</span>
         </button>
         <button
           onClick={() => setPaletteOpen(true)}
-          className="text-ink-dull flex h-[50px] flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95"
+          className="text-ink-dull flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 active:scale-95"
         >
           <MagnifyingGlass size={19} weight="bold" />
           <span>Search</span>
@@ -1276,6 +1281,7 @@ export default function App() {
       <TransferModal
         mode={transfer.mode}
         drives={drives}
+        settings={settings}
         sources={transfer.sources}
         onClose={() => setTransfer({ mode: null, sources: [] })}
         onConfirm={async (destination) => {

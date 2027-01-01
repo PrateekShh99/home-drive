@@ -621,24 +621,29 @@ export function SettingsModal({
                 <div className="text-ink-faint text-[10.5px] font-semibold uppercase tracking-[0.07em]">
                   Theme
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {SD_THEMES.map((t) => (
                     <button
                       key={t.id}
                       type="button"
                       onClick={() => onChangeTheme(t.id)}
                       className={clsx(
-                        'flex h-11 sm:h-10 items-center gap-2.5 rounded-2xl px-3 text-left text-[13px] font-medium transition-colors duration-150',
+                        'flex h-12 items-center gap-2.5 rounded-2xl px-3 text-left text-[12.5px] font-medium transition-colors duration-150',
                         theme === t.id
-                          ? 'bg-accent/18 text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_35%,transparent)]'
+                          ? 'bg-accent/18 text-ink shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-accent)_38%,transparent)]'
                           : 'border border-white/[0.07] light:border-black/[0.07] bg-white/[0.035] light:bg-black/[0.025] text-ink-dull hover:text-ink',
                       )}
                     >
                       <span
-                        className="size-3.5 shrink-0 rounded-full border border-white/25 light:border-black/15"
+                        className="relative flex size-5 shrink-0 items-center justify-center rounded-full border border-white/25 light:border-black/15"
                         style={{ backgroundColor: t.swatch }}
-                      />
-                      <span className="truncate">{t.label.replace(/^Spacedrive\s+/i, '')}</span>
+                      >
+                        <span
+                          className="size-2 rounded-full"
+                          style={{ backgroundColor: t.accent }}
+                        />
+                      </span>
+                      <span className="truncate">{t.label}</span>
                     </button>
                   ))}
                 </div>

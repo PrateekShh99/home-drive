@@ -6,7 +6,7 @@ import {
   CaretRight,
   Check,
   Cloud,
-  DotsThreeVertical,
+  DotsThree,
   Play,
   PushPin,
 } from '@phosphor-icons/react';
@@ -50,27 +50,21 @@ interface ExplorerViewProps {
   onOpenCloudSettings?: () => void;
 }
 
-const GRID_DENSITY_STYLES: Record<
-  GridDensity,
-  { cols: string; icon: number; pad: string; label: string }
-> = {
+const GRID_DENSITY_STYLES: Record<GridDensity, { cols: string; icon: number; label: string }> = {
   compact: {
-    cols: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-9 gap-2 sm:gap-2.5',
-    icon: 56,
-    pad: 'px-2 pt-6 pb-2',
+    cols: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 gap-x-2.5 gap-y-4',
+    icon: 48,
     label: 'text-[11.5px]',
   },
   comfortable: {
-    cols: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-3 sm:gap-4',
-    icon: 78,
-    pad: 'px-2.5 pt-7 pb-2.5',
+    cols: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-3 gap-y-5 sm:gap-x-4 sm:gap-y-6',
+    icon: 58,
     label: 'text-[12.5px]',
   },
   large: {
-    cols: 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 sm:gap-5',
-    icon: 98,
-    pad: 'px-3 pt-7 pb-3',
-    label: 'text-[13px]',
+    cols: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5',
+    icon: 72,
+    label: 'text-[13.5px]',
   },
 };
 
@@ -87,7 +81,7 @@ function SelectBadge({ selected }: { selected: boolean }) {
         'flex size-6 items-center justify-center rounded-full border shrink-0 transition-colors duration-150',
         selected
           ? 'bg-accent border-accent text-white shadow-sm'
-          : 'bg-black/45 light:bg-white/85 border-white/50 light:border-slate-400/60 text-transparent',
+          : 'bg-black/48 light:bg-white/90 border-white/55 light:border-slate-400/60 text-transparent',
       )}
     >
       <Check size={12} weight="bold" />
@@ -95,21 +89,27 @@ function SelectBadge({ selected }: { selected: boolean }) {
   );
 }
 
-const SdThumb = memo(function SdThumb({
+/**
+ * Full-bleed Apple TV / iOS Files style cover thumbnail for grid cards.
+ * Videos and images fill the entire aspect-[16/10] frame (no tiny boxed thumbnails!).
+ * Folders and non-visual files sit centered inside the same softly tinted frame so rows align cleanly.
+ */
+const CardMedia = memo(function CardMedia({
   entry,
-  size = 84,
-  fill = false,
+  iconSize,
   enabled = true,
   colorFilter,
+  fillSquare = false,
 }: {
   entry: EntryInfo;
-  size?: number;
-  fill?: boolean;
+  iconSize: number;
   enabled?: boolean;
   colorFilter?: string;
+  fillSquare?: boolean;
 }) {
+  const isVisual = entry.kind === 'video' || entry.kind === 'image' || entry.kind === 'pdf' || entry.kind === 'audio';
   const canThumb = enabled && supportsThumbnail(entry.kind, entry.extension);
-  const primarySrc = canThumb ? api.thumbUrl(entry.path, fill ? 400 : size <= 32 ? 128 : 260) : null;
+  const primarySrc = canThumb ? api.thumbUrl(entry.path, fillSquare ? 480 : 520) : null;
   const fallbackSrc =
     enabled &&
     entry.kind === 'image' &&
@@ -134,60 +134,29 @@ const SdThumb = memo(function SdThumb({
   const loaded = !!activeSrc && loadedSrc === activeSrc;
 
   const onImgError = () => {
-    if (activeSrc === primarySrc && primarySrc) {
-      setFailedPrimary(primarySrc);
-    } else if (activeSrc === fallbackSrc && fallbackSrc) {
-      setFailedFallback(fallbackSrc);
-    }
+    if (activeSrc === primarySrc && primarySrc) setFailedPrimary(primarySrc);
+    else if (activeSrc === fallbackSrc && fallbackSrc) setFailedFallback(fallbackSrc);
     setLoadedSrc(null);
   };
 
-  if (fill) {
-    return (
-      <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-white/[0.03] light:bg-black/[0.03]">
-        <FileIcon
-          kind={entry.kind}
-          extension={entry.extension}
-          size={44}
-          colorFilter={colorFilter}
-          className={loaded ? 'opacity-0' : undefined}
-        />
-        {activeSrc && (
-          <img
-            src={activeSrc}
-            alt={entry.name}
-            loading="lazy"
-            decoding="async"
-            onLoad={() => setLoadedSrc(activeSrc)}
-            onError={onImgError}
-            className={clsx(
-              'absolute inset-0 h-full w-full object-cover transition-opacity duration-150',
-              !loaded && 'opacity-0',
-            )}
-          />
-        )}
-        {/* NO backdrop-blur inside scroll tiles — huge iPhone FPS win */}
-        {entry.kind === 'video' && (
-          <div className="absolute bottom-2 right-2 flex size-7 items-center justify-center rounded-full bg-black/70 text-white">
-            <Play size={11} weight="fill" />
-          </div>
-        )}
-      </div>
-    );
-  }
-
   return (
     <div
-      className="relative flex shrink-0 items-center justify-center pointer-events-none"
-      style={{ width: size, height: size }}
+      className={clsx(
+        'relative flex w-full items-center justify-center overflow-hidden rounded-[16px] outline outline-1 -outline-offset-1 outline-white/10 light:outline-black/10',
+        fillSquare ? 'h-full rounded-none outline-none' : 'aspect-[16/10]',
+        loaded
+          ? 'bg-black/30 light:bg-black/5'
+          : 'bg-white/[0.045] light:bg-black/[0.035]',
+      )}
     >
       <FileIcon
         kind={entry.kind}
         extension={entry.extension}
-        size={size}
+        size={iconSize}
         colorFilter={colorFilter}
         className={loaded ? 'opacity-0' : undefined}
       />
+
       {activeSrc && (
         <img
           src={activeSrc}
@@ -197,21 +166,59 @@ const SdThumb = memo(function SdThumb({
           onLoad={() => setLoadedSrc(activeSrc)}
           onError={onImgError}
           className={clsx(
-            'absolute inset-0 m-auto max-h-full max-w-full rounded-lg border border-white/[0.08] bg-black/15 object-contain transition-opacity duration-150',
-            entry.kind === 'audio' && 'rounded-xl object-cover',
+            'absolute inset-0 h-full w-full transition-opacity duration-150',
+            isVisual ? 'object-cover' : 'object-contain p-2',
             !loaded && 'opacity-0',
           )}
         />
       )}
+
+      {/* Play indicator sits neatly INSIDE the bottom-right corner of the frame */}
       {entry.kind === 'video' && (
-        <div
-          className={clsx(
-            'absolute flex items-center justify-center rounded-full bg-black/70 text-white',
-            size <= 32 ? 'bottom-0 right-0 size-3.5' : 'bottom-1 right-1 size-5',
-          )}
-        >
-          <Play size={size <= 32 ? 7 : 9} weight="fill" />
+        <div className="pointer-events-none absolute bottom-2 right-2 flex size-7 items-center justify-center rounded-full bg-black/68 text-white shadow-sm ring-1 ring-white/20">
+          <Play size={11} weight="fill" className="translate-x-[0.5px]" />
         </div>
+      )}
+    </div>
+  );
+});
+
+const ListThumb = memo(function ListThumb({
+  entry,
+  enabled = true,
+  colorFilter,
+}: {
+  entry: EntryInfo;
+  enabled?: boolean;
+  colorFilter?: string;
+}) {
+  const canThumb = enabled && supportsThumbnail(entry.kind, entry.extension);
+  const src = canThumb ? api.thumbUrl(entry.path, 128) : null;
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <div className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-white/[0.04] light:bg-black/[0.04] outline outline-1 -outline-offset-1 outline-white/10 light:outline-black/10 pointer-events-none">
+      <FileIcon
+        kind={entry.kind}
+        extension={entry.extension}
+        size={24}
+        colorFilter={colorFilter}
+        className={loaded && !failed ? 'opacity-0' : undefined}
+      />
+      {src && !failed && (
+        <img
+          src={src}
+          alt={entry.name}
+          loading="lazy"
+          decoding="async"
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+          className={clsx(
+            'absolute inset-0 h-full w-full object-cover transition-opacity duration-150',
+            !loaded && 'opacity-0',
+          )}
+        />
       )}
     </div>
   );
@@ -220,23 +227,21 @@ const SdThumb = memo(function SdThumb({
 function LoadingSkeleton({ viewMode, gridDensity }: { viewMode: ViewMode; gridDensity: GridDensity }) {
   if (viewMode === 'list') {
     return (
-      <div className="space-y-1 p-3">
+      <div className="space-y-1.5 p-3">
         {Array.from({ length: 10 }).map((_, i) => (
-          <div key={i} className="h-12 sm:h-10 rounded-xl bg-white/[0.04] light:bg-black/[0.04] animate-pulse" />
+          <div key={i} className="h-14 sm:h-12 rounded-2xl bg-white/[0.04] light:bg-black/[0.04] animate-pulse" />
         ))}
       </div>
     );
   }
   const style = GRID_DENSITY_STYLES[gridDensity];
   return (
-    <div className={clsx('grid p-4 sm:p-6', style.cols)}>
-      {Array.from({ length: 12 }).map((_, i) => (
-        <div key={i} className="flex flex-col items-center gap-2.5 pt-4">
-          <div
-            className="rounded-2xl bg-white/[0.05] light:bg-black/[0.05] animate-pulse"
-            style={{ width: style.icon, height: style.icon }}
-          />
-          <div className="h-3.5 w-16 rounded bg-white/[0.04] light:bg-black/[0.04] animate-pulse" />
+    <div className={clsx('grid p-3.5 sm:p-6', style.cols)}>
+      {Array.from({ length: 8 }).map((_, i) => (
+        <div key={i} className="flex flex-col gap-2">
+          <div className="aspect-[16/10] w-full rounded-[16px] bg-white/[0.05] light:bg-black/[0.05] animate-pulse" />
+          <div className="h-3.5 w-3/4 rounded bg-white/[0.05] light:bg-black/[0.05] animate-pulse" />
+          <div className="h-2.5 w-1/3 rounded bg-white/[0.03] light:bg-black/[0.04] animate-pulse" />
         </div>
       ))}
     </div>
@@ -287,7 +292,7 @@ function ColumnView({
   const renderCol = (items: EntryInfo[], colIndex: number, key: string) => (
     <div
       key={key}
-      className="glass-divider-r scroll-smooth-touch h-full w-[240px] sm:w-[260px] shrink-0 overflow-y-auto p-2 pb-32 md:pb-4 space-y-0.5"
+      className="glass-divider-r scroll-smooth-touch h-full w-[240px] sm:w-[260px] shrink-0 overflow-y-auto p-2 pb-28 md:pb-4 space-y-0.5"
     >
       {items.length === 0 && (
         <div className="text-ink-faint px-3 py-8 text-center text-xs">Empty</div>
@@ -389,13 +394,12 @@ export function ExplorerView({
   if (loading) return <LoadingSkeleton viewMode={viewMode} gridDensity={gridDensity} />;
 
   if (entries.length === 0) {
-    // Helpful actionable empty state for unmounted/empty Cloud drives (e.g. Google Drive rclone)
     if (activeDrive?.isCloud && settings) {
       const alias = getDriveAlias(activeDrive, settings);
       const extUrl = getDriveLink(activeDrive, settings) ?? getDefaultCloudWebUrl(activeDrive);
       const unmounted = activeDrive.isMounted === false;
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-4 px-6 pb-32 text-center">
+        <div className="flex h-full flex-col items-center justify-center gap-4 px-6 pb-28 text-center">
           <div className="flex size-16 items-center justify-center rounded-3xl bg-accent/14 text-accent">
             <Cloud size={32} weight="duotone" />
           </div>
@@ -444,7 +448,7 @@ export function ExplorerView({
     }
 
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 px-6 pb-32 text-center">
+      <div className="flex h-full flex-col items-center justify-center gap-3 px-6 pb-28 text-center">
         <img src={sdIcons.folder(dark)} alt="" className="size-16 opacity-60 object-contain" />
         <div className="text-ink text-[15px] font-medium">Empty folder</div>
         <p className="text-ink-faint max-w-xs text-xs leading-relaxed">
@@ -470,7 +474,7 @@ export function ExplorerView({
 
   if (viewMode === 'media') {
     return (
-      <div className="scroll-smooth-touch h-full overflow-y-auto p-3 sm:p-4 pb-36 md:pb-8">
+      <div className="scroll-smooth-touch h-full overflow-y-auto px-3 pt-2 pb-28 md:p-4 md:pb-8">
         <div className={clsx('grid', MEDIA_DENSITY_COLS[gridDensity] ?? MEDIA_DENSITY_COLS.comfortable)}>
           {entries.map((entry) => {
             const selected = selectedPaths.has(entry.path);
@@ -483,15 +487,14 @@ export function ExplorerView({
                 }}
                 onContextMenu={(e) => handleContextMenu(entry, e)}
                 className={clsx(
-                  'cv-grid-item group relative aspect-square cursor-pointer overflow-hidden rounded-2xl border',
-                  selected
-                    ? 'border-accent ring-2 ring-accent/45'
-                    : 'border-white/[0.06] light:border-black/[0.06]',
+                  'cv-grid-item group relative aspect-square cursor-pointer overflow-hidden rounded-[16px] outline outline-1 -outline-offset-1',
+                  selected ? 'outline-2 outline-accent' : 'outline-white/10 light:outline-black/10',
                 )}
               >
-                <SdThumb
+                <CardMedia
                   entry={entry}
-                  fill
+                  iconSize={42}
+                  fillSquare
                   enabled={thumbnailsEnabled}
                   colorFilter={entry.isDir ? getFolderColorFilter(entry.path, folderColors) : undefined}
                 />
@@ -505,10 +508,10 @@ export function ExplorerView({
                       e.stopPropagation();
                       onContextOpen(entry);
                     }}
-                    className="absolute top-1.5 right-1.5 flex size-8 sm:size-7 items-center justify-center rounded-full bg-black/68 text-white/95 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/85 transition-opacity duration-150"
+                    className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-black/62 text-white/95 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/82 transition-opacity duration-150"
                     aria-label="Item options"
                   >
-                    <DotsThreeVertical size={14} weight="bold" />
+                    <DotsThree size={15} weight="bold" />
                   </button>
                 )}
               </div>
@@ -526,8 +529,8 @@ export function ExplorerView({
     };
 
     return (
-      <div className="scroll-smooth-touch h-full overflow-y-auto pb-36 md:pb-8">
-        <div className="glass-divider-b sticky top-0 z-10 grid grid-cols-[1fr_40px] sm:grid-cols-[minmax(220px,1.9fr)_120px_90px_88px_36px] items-center gap-3 px-4 py-2.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-faint bg-[var(--color-sidebar)]/95">
+      <div className="scroll-smooth-touch h-full overflow-y-auto pb-28 md:pb-8">
+        <div className="glass-divider-b sticky top-0 z-10 grid grid-cols-[1fr_40px] sm:grid-cols-[minmax(220px,1.9fr)_120px_90px_88px_36px] items-center gap-3 px-4 py-2 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-ink-faint bg-[var(--color-app)]/95 md:bg-[var(--color-sidebar)]/95">
           <button onClick={() => onSort('name')} className="hover:text-ink flex items-center gap-1 text-left">
             Name {sortIcon('name')}
           </button>
@@ -543,7 +546,7 @@ export function ExplorerView({
           <span />
         </div>
 
-        <div className="space-y-0.5 p-2.5">
+        <div className="space-y-0.5 p-2.5 sm:p-3">
           {entries.map((entry) => {
             const isSelected = selectedPaths.has(entry.path);
             return (
@@ -555,7 +558,7 @@ export function ExplorerView({
                 }}
                 onContextMenu={(e) => handleContextMenu(entry, e)}
                 className={clsx(
-                  'cv-list-item grid h-14 sm:h-11 grid-cols-[1fr_40px] sm:grid-cols-[minmax(220px,1.9fr)_120px_90px_88px_36px] items-center gap-3 rounded-xl px-3 cursor-pointer transition-colors duration-150',
+                  'cv-list-item grid min-h-[60px] sm:h-12 grid-cols-[1fr_40px] sm:grid-cols-[minmax(220px,1.9fr)_120px_90px_88px_36px] items-center gap-3 rounded-2xl px-3 py-1.5 cursor-pointer transition-colors duration-150',
                   isSelected
                     ? 'bg-accent/18 ring-1 ring-inset ring-accent/40'
                     : 'hover:bg-white/[0.05] light:hover:bg-black/[0.035]',
@@ -563,21 +566,26 @@ export function ExplorerView({
               >
                 <div className="flex min-w-0 items-center gap-3">
                   {multiSelectMode && <SelectBadge selected={isSelected} />}
-                  <SdThumb
+                  <ListThumb
                     entry={entry}
-                    size={28}
                     enabled={thumbnailsEnabled}
                     colorFilter={entry.isDir ? getFolderColorFilter(entry.path, folderColors) : undefined}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-ink truncate text-[13.5px] font-medium">
+                      <span className="text-ink truncate text-[14px] sm:text-[13.5px] font-medium">
                         {formatEntryLabel(entry.name, entry.isDir, showExtensions)}
                       </span>
                       {entry.isPinned && <PushPin size={11} weight="fill" className="text-accent shrink-0" />}
                     </div>
-                    <div className="text-ink-faint mt-0.5 flex items-center gap-1.5 text-[11px] sm:hidden tabular-nums">
+                    <div className="text-ink-faint mt-0.5 flex items-center gap-1.5 text-[11.5px] sm:hidden tabular-nums">
                       <span>{entry.isDir ? 'Folder' : formatBytes(entry.sizeBytes)}</span>
+                      {entry.extension && !entry.isDir && (
+                        <>
+                          <span>·</span>
+                          <span className="uppercase">{entry.extension}</span>
+                        </>
+                      )}
                       <span>·</span>
                       <span>{formatRelativeDate(entry.modifiedAt)}</span>
                     </div>
@@ -603,7 +611,7 @@ export function ExplorerView({
                     className="text-ink-faint hover:bg-white/[0.08] light:hover:bg-black/[0.05] hover:text-ink flex size-10 sm:size-8 items-center justify-center rounded-xl justify-self-end"
                     aria-label="More options"
                   >
-                    <DotsThreeVertical size={16} weight="bold" />
+                    <DotsThree size={18} weight="bold" />
                   </button>
                 ) : (
                   <span />
@@ -617,10 +625,16 @@ export function ExplorerView({
   }
 
   return (
-    <div className="scroll-smooth-touch h-full overflow-y-auto p-3.5 sm:p-6 pb-36 md:pb-8">
+    <div className="scroll-smooth-touch h-full overflow-y-auto px-3.5 pt-2.5 pb-28 sm:px-6 sm:pt-4 md:pb-8">
       <div className={clsx('grid', density.cols)}>
         {entries.map((entry) => {
           const selected = selectedPaths.has(entry.path);
+          const subtitle = entry.isDir
+            ? null
+            : [entry.sizeBytes > 0 ? formatBytes(entry.sizeBytes) : null, entry.extension ? entry.extension.toUpperCase() : null]
+                .filter(Boolean)
+                .join(' · ');
+
           return (
             <div
               key={entry.path}
@@ -630,53 +644,52 @@ export function ExplorerView({
               }}
               onContextMenu={(e) => handleContextMenu(entry, e)}
               className={clsx(
-                'cv-grid-item group relative self-start flex flex-col items-center gap-2 rounded-[20px] cursor-pointer select-none transition-colors duration-150',
-                density.pad,
+                'cv-grid-item group relative self-start flex flex-col gap-2 rounded-[20px] p-1.5 cursor-pointer select-none transition-colors duration-150',
                 selected
-                  ? 'bg-accent/[0.12] ring-1 ring-inset ring-accent/45'
-                  : 'hover:bg-white/[0.04] light:hover:bg-black/[0.03]',
+                  ? 'bg-accent/[0.14] ring-1 ring-inset ring-accent/50'
+                  : 'hover:bg-white/[0.04] light:hover:bg-black/[0.025]',
               )}
             >
-              {multiSelectMode ? (
-                <div className="absolute top-2 left-2 z-10">
-                  <SelectBadge selected={selected} />
-                </div>
-              ) : (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onContextOpen(entry);
-                  }}
-                  className="text-ink-faint hover:bg-white/[0.12] light:hover:bg-black/[0.08] hover:text-ink absolute top-1 right-1 z-10 flex size-8 sm:size-7 items-center justify-center rounded-full opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-150"
-                  aria-label="Item options"
-                >
-                  <DotsThreeVertical size={14} weight="bold" />
-                </button>
-              )}
-
-              <div className="relative flex items-center justify-center">
-                <SdThumb
+              <div className="relative w-full">
+                <CardMedia
                   entry={entry}
-                  size={density.icon}
+                  iconSize={density.icon}
                   enabled={thumbnailsEnabled}
                   colorFilter={entry.isDir ? getFolderColorFilter(entry.path, folderColors) : undefined}
                 />
+
+                {multiSelectMode ? (
+                  <div className="absolute top-2 left-2 z-10">
+                    <SelectBadge selected={selected} />
+                  </div>
+                ) : (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onContextOpen(entry);
+                    }}
+                    className="absolute top-2 right-2 z-10 flex size-7 items-center justify-center rounded-full bg-black/58 light:bg-white/85 text-white light:text-slate-800 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-black/80 light:hover:bg-white transition-opacity duration-150"
+                    aria-label="Item options"
+                  >
+                    <DotsThree size={15} weight="bold" />
+                  </button>
+                )}
               </div>
 
-              <div className="flex w-full flex-col items-center text-center">
+              <div className="px-1 pb-0.5 space-y-0.5">
                 <div
                   className={clsx(
-                    'inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 leading-snug',
+                    'text-ink line-clamp-2 break-words leading-[1.3] font-medium',
                     density.label,
-                    selected ? 'text-ink font-semibold' : 'text-ink',
+                    selected && 'font-semibold',
                   )}
                 >
-                  <span className="truncate">{formatEntryLabel(entry.name, entry.isDir, showExtensions)}</span>
+                  {formatEntryLabel(entry.name, entry.isDir, showExtensions)}
                 </div>
 
-                {!entry.isDir && entry.sizeBytes > 0 && (
-                  <div className="text-ink-faint mt-0.5 text-[11px] tabular-nums">
-                    {formatBytes(entry.sizeBytes)}
+                {subtitle && (
+                  <div className="text-ink-faint text-[11px] tabular-nums leading-tight">
+                    {subtitle}
                   </div>
                 )}
               </div>

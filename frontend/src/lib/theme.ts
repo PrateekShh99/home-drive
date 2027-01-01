@@ -1,21 +1,49 @@
 import { useEffect, useState } from 'react';
 
-export type SdTheme = 'dark' | 'midnight' | 'noir' | 'slate' | 'nord' | 'mocha' | 'light';
+export type SdTheme =
+  | 'obsidian'
+  | 'graphite'
+  | 'aurora'
+  | 'forest'
+  | 'rosewood'
+  | 'nord'
+  | 'alabaster'
+  | 'light';
+
 export type ShellLayoutMode = 'floating' | 'inset';
 
-export const SD_THEMES: { id: SdTheme; label: string; swatch: string; dark: boolean; barColor: string }[] = [
-  { id: 'dark', label: 'Spacedrive Dark', swatch: '#1d1f26', dark: true, barColor: '#0d111a' },
-  { id: 'midnight', label: 'Midnight', swatch: '#111625', dark: true, barColor: '#0b0f1c' },
-  { id: 'noir', label: 'Noir', swatch: '#0e0e10', dark: true, barColor: '#0a0a0c' },
-  { id: 'slate', label: 'Slate', swatch: '#1f252e', dark: true, barColor: '#13171e' },
-  { id: 'nord', label: 'Nord', swatch: '#2e3440', dark: true, barColor: '#232832' },
-  { id: 'mocha', label: 'Mocha', swatch: '#1e1e2e', dark: true, barColor: '#151521' },
-  { id: 'light', label: 'Light', swatch: '#f3f4f6', dark: false, barColor: '#edf1f6' },
+export interface SdThemeMeta {
+  id: SdTheme;
+  label: string;
+  swatch: string;
+  accent: string;
+  dark: boolean;
+  barColor: string;
+}
+
+export const SD_THEMES: SdThemeMeta[] = [
+  { id: 'obsidian', label: 'Obsidian', swatch: '#0b0c10', accent: '#3b82f6', dark: true, barColor: '#050507' },
+  { id: 'graphite', label: 'Graphite', swatch: '#18191e', accent: '#60a5fa', dark: true, barColor: '#101115' },
+  { id: 'aurora', label: 'Aurora', swatch: '#101428', accent: '#818cf8', dark: true, barColor: '#080b18' },
+  { id: 'forest', label: 'Forest', swatch: '#0d1914', accent: '#34d399', dark: true, barColor: '#07100c' },
+  { id: 'rosewood', label: 'Rosewood', swatch: '#191016', accent: '#fb7185', dark: true, barColor: '#10090e' },
+  { id: 'nord', label: 'Nord', swatch: '#2e3440', accent: '#88c0d0', dark: true, barColor: '#242933' },
+  { id: 'alabaster', label: 'Alabaster', swatch: '#f6f4ef', accent: '#4f46e5', dark: false, barColor: '#f6f4ef' },
+  { id: 'light', label: 'Frost Light', swatch: '#eef2f7', accent: '#007aff', dark: false, barColor: '#eef2f7' },
 ];
 
 const THEME_CLASS_LIST = [
   'dark',
   'light',
+  'theme-obsidian',
+  'theme-graphite',
+  'theme-aurora',
+  'theme-forest',
+  'theme-rosewood',
+  'theme-nord',
+  'theme-alabaster',
+  'theme-light',
+  // legacy cleanup
   'midnight-theme',
   'noir-theme',
   'slate-theme',
@@ -23,41 +51,49 @@ const THEME_CLASS_LIST = [
   'mocha-theme',
 ];
 
+function normalizeSavedTheme(raw: string | null): SdTheme {
+  if (!raw) return 'obsidian';
+  if (SD_THEMES.some((t) => t.id === raw)) return raw as SdTheme;
+  if (raw === 'dark' || raw === 'noir') return 'obsidian';
+  if (raw === 'slate') return 'graphite';
+  if (raw === 'midnight' || raw === 'mocha') return 'aurora';
+  return 'obsidian';
+}
+
 export function applyTheme(theme: SdTheme) {
   const el = document.documentElement;
   el.classList.remove(...THEME_CLASS_LIST);
   const meta = SD_THEMES.find((t) => t.id === theme) ?? SD_THEMES[0];
-  if (theme === 'light') {
-    el.classList.add('light');
-    el.style.colorScheme = 'light';
-  } else {
-    el.classList.add('dark');
-    if (theme !== 'dark') {
-      el.classList.add(`${theme}-theme`);
-    }
+  if (meta.dark) {
+    el.classList.add('dark', `theme-${meta.id}`);
     el.style.colorScheme = 'dark';
+  } else {
+    el.classList.add('light', `theme-${meta.id}`);
+    el.style.colorScheme = 'light';
   }
   document.querySelectorAll('meta[name="theme-color"]').forEach((tag) => {
     tag.setAttribute('content', meta.barColor);
   });
   const statusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
   if (statusBar) statusBar.setAttribute('content', 'black-translucent');
-  localStorage.setItem('spacedock_theme', theme);
-  window.dispatchEvent(new CustomEvent('spacedock-theme-change', { detail: theme }));
+  localStorage.setItem('spacedock_theme', meta.id);
+  window.dispatchEvent(new CustomEvent('spacedock-theme-change', { detail: meta.id }));
 }
 
 export function getSavedTheme(): SdTheme {
-  const saved = localStorage.getItem('spacedock_theme') as SdTheme | null;
-  if (saved && SD_THEMES.some((t) => t.id === saved)) return saved;
-  return 'dark';
+  return normalizeSavedTheme(localStorage.getItem('spacedock_theme'));
 }
 
 export function useIsDarkTheme(): boolean {
-  const [dark, setDark] = useState(() => getSavedTheme() !== 'light');
+  const [dark, setDark] = useState(() => {
+    const id = getSavedTheme();
+    return (SD_THEMES.find((t) => t.id === id) ?? SD_THEMES[0]).dark;
+  });
   useEffect(() => {
     const onChange = (e: Event) => {
-      const theme = (e as CustomEvent<SdTheme>).detail;
-      setDark(theme !== 'light');
+      const id = (e as CustomEvent<SdTheme>).detail;
+      const meta = SD_THEMES.find((t) => t.id === id) ?? SD_THEMES[0];
+      setDark(meta.dark);
     };
     window.addEventListener('spacedock-theme-change', onChange);
     return () => window.removeEventListener('spacedock-theme-change', onChange);

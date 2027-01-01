@@ -47,8 +47,8 @@ export function DrivesDashboard({
   const deviceName = settings.deviceName?.trim() || system?.hostname || 'Home Server';
 
   return (
-    <div className="no-scrollbar scroll-smooth-touch h-full overflow-y-auto px-4 sm:px-9 pt-6 sm:pt-10 pb-36 md:pb-12">
-      <div className="mx-auto w-full max-w-[880px] space-y-8 sm:space-y-9">
+    <div className="no-scrollbar scroll-smooth-touch h-full overflow-y-auto px-4 sm:px-9 pt-4 sm:pt-10 pb-28 md:pb-12">
+      <div className="mx-auto w-full max-w-[880px] space-y-7 sm:space-y-9">
         {/* Quiet minimal header */}
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -164,21 +164,41 @@ export function DrivesDashboard({
                         <span className="text-accent font-medium">Set up →</span>
                       </div>
                     ) : (
-                      <div className="space-y-2.5">
-                        <div className="h-[5px] w-full overflow-hidden rounded-full bg-white/[0.1] light:bg-black/[0.08]">
-                          <div
-                            className="bg-accent h-full rounded-full"
-                            style={{ width: `${Math.max(2, pct)}%` }}
-                          />
+                      <div className="space-y-3">
+                        <div className="space-y-2">
+                          <div className="h-[5px] w-full overflow-hidden rounded-full bg-white/[0.1] light:bg-black/[0.08]">
+                            <div
+                              className="bg-accent h-full rounded-full"
+                              style={{ width: `${Math.max(2, pct)}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between text-[12px] leading-none tabular-nums">
+                            <span className="text-ink font-medium">
+                              {formatBytes(drive.availableBytes, 0)} free
+                            </span>
+                            <span className="text-ink-faint">
+                              {formatBytes(drive.totalBytes, 0)}
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center justify-between text-[12px] leading-none tabular-nums">
-                          <span className="text-ink font-medium">
-                            {formatBytes(drive.availableBytes, 0)} free
-                          </span>
-                          <span className="text-ink-faint">
-                            {formatBytes(drive.totalBytes, 0)}
-                          </span>
-                        </div>
+
+                        {drive.quickFolders.length > 0 && (
+                          <div className="no-scrollbar flex gap-1.5 overflow-x-auto pt-0.5">
+                            {drive.quickFolders.slice(0, 4).map((qf) => (
+                              <button
+                                key={qf.path}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onNavigate({ type: 'browse', path: qf.path });
+                                }}
+                                className="shrink-0 rounded-full bg-white/[0.06] light:bg-black/[0.045] px-2.5 py-1 text-[11px] font-medium text-ink-dull hover:bg-accent/18 hover:text-ink transition-colors duration-150"
+                              >
+                                {qf.name}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
