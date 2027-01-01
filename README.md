@@ -4,7 +4,7 @@
 
 # Home Drive
 
-### The Fast, Minimal, Frosted-Glass File Browser for Home Servers, NAS & Remote Access
+### The Fast, Minimal, Modern File Browser for Home Servers, NAS & Remote Access
 
 A sleek, modern self-hosted web file manager powered by **Rust (Axum + Tokio)** and **React**.  
 Browse drives, stream 4K videos with subtitles, read ebooks & comics, mount cloud storage via `rclone`, and manage your entire homelab from desktop or phone — in **~1.5 MB of RAM idle**.
@@ -32,7 +32,7 @@ Browse drives, stream 4K videos with subtitles, read ebooks & comics, mount clou
 Most self-hosted file managers feel clunky on mobile, slow on large media folders, or bloated with dashboards you never use. **Home Drive** is designed as a single, ultra-fast, distraction-free workspace for **homelab owners, NAS users, readers, and movie lovers**:
 
 - **Instant startup & tiny footprint** — single compiled Rust binary (~1.5 MB idle RAM), zero database required.
-- **Beautiful out of the box** — frosted-glass desktop & mobile UI with 8 built-in themes (`Obsidian`, `Graphite`, `Aurora`, `Forest`, `Rosewood`, `Nord`, `Alabaster`, `Frost Light`).
+- **Beautiful out of the box** — clean, modern desktop & mobile UI with 8 built-in themes (`Obsidian`, `Graphite`, `Aurora`, `Forest`, `Rosewood`, `Nord`, `Alabaster`, `Frost Light`).
 - **Built for real storage** — local drives, USB storage (auto-discovered via `devmon`), and `rclone` cloud mounts side by side.
 - **Clean-room build** — written from scratch with no FSL/AGPL UI source copied.
 

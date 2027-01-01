@@ -22,6 +22,7 @@ screenshots/
 !docs/screenshots/*.png
 edge-shots/
 scratch/
+.agents/
 *.log
 *.tmp
 .DS_Store
