@@ -526,7 +526,7 @@ export function PreviewModal({
   return (
     <div
       className={clsx(
-        'preview-backdrop fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 px-2.5 sm:px-5 pt-[max(1rem,calc(env(safe-area-inset-top)+0.75rem))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-5 bg-black/84 light:bg-slate-900/45',
+        'preview-backdrop fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 px-2.5 sm:px-5 pt-[max(1.5rem,calc(env(safe-area-inset-top)+1.5rem))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-5 bg-black/84 light:bg-slate-900/45',
         shown ? 'opacity-100' : 'opacity-0 pointer-events-none',
       )}
       onClick={onClose}
